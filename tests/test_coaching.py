@@ -418,6 +418,9 @@ def test_provider_configuration_is_explicit_and_keeps_credentials_separate(monke
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-test-model")
     settings = provider_settings()
+    assert (settings.name, settings.model, settings.key) == ("gemini", "gemini-test-model", "gemini-test-key")
+    monkeypatch.setenv("SHOTCOACH_PROVIDER", "openai")
+    settings = provider_settings()
     assert (settings.name, settings.model, settings.key) == ("openai", "openai-test-model", "openai-test-key")
     monkeypatch.setenv("SHOTCOACH_PROVIDER", "gemini")
     monkeypatch.setenv("SHOTCOACH_MODEL", "gemini-override")
@@ -1048,3 +1051,110 @@ print("PLAYGROUND_INTEGRATION_OK")
                                capture_output=True, text=True, encoding="utf-8", timeout=100)
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "PLAYGROUND_INTEGRATION_OK" in completed.stdout
+
+
+def test_gemini_3_keeps_json_mode_with_tools_and_sets_thinking(monkeypatch):
+    from backend.app.agent.gemini_provider import GeminiProvider
+    from backend.app.agent.response import CoachAnswer
+
+    monkeypatch.delenv("SHOTCOACH_REASONING_EFFORT", raising=False)
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={"candidates": [{"content": {"role": "model", "parts": [{"text": "{}"}]}}]})
+
+    def lookup(topic: str):
+        """Look something up."""
+        return {}
+
+    with GeminiProvider("test-only", transport=httpx.MockTransport(respond)) as client:
+        client.respond(model="gemini-3.6-flash", instructions="x", inputs=[], schema=CoachAnswer.model_json_schema(),
+                       tools=[lookup])
+        client.respond(model="gemini-2.5-flash", instructions="x", inputs=[], schema=CoachAnswer.model_json_schema(),
+                       tools=[lookup])
+    modern, legacy = requests
+    assert modern["generationConfig"]["responseMimeType"] == "application/json"
+    assert modern["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert modern["generationConfig"]["maxOutputTokens"] > 4096
+    assert "responseMimeType" not in legacy["generationConfig"] and "thinkingConfig" not in legacy["generationConfig"]
+    assert "return only a JSON object" in legacy["systemInstruction"]["parts"][0]["text"]
+
+
+def test_gemini_retries_a_transient_overload():
+    from backend.app.agent.gemini_provider import GeminiProvider
+
+    statuses = iter([503, 429, 200])
+
+    def respond(request):
+        status = next(statuses)
+        body = {"candidates": [{"content": {"role": "model", "parts": [{"text": "ok"}]}}]} if status == 200 else {}
+        return httpx.Response(status, json=body)
+
+    with GeminiProvider("test-only", transport=httpx.MockTransport(respond), retry_delays=(0, 0)) as client:
+        output = client.respond(model="gemini-3.6-flash", instructions="x", inputs=[], schema=None)
+    assert output[-1]["content"][0]["text"] == "ok"
+
+
+def test_gemini_does_not_retry_a_bad_request():
+    from backend.app.agent.gemini_provider import GeminiProvider
+
+    calls = []
+
+    def respond(request):
+        calls.append(1)
+        return httpx.Response(400, json={})
+
+    with GeminiProvider("test-only", transport=httpx.MockTransport(respond), retry_delays=(0, 0)) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            client.respond(model="gemini-3.6-flash", instructions="x", inputs=[], schema=None)
+    assert len(calls) == 1
+
+
+def test_fenced_json_answers_are_accepted():
+    from backend.app.agent.coaching_narrative import parse_answer
+
+    assert parse_answer('```json\n{"message": "Keep your elbow under the ball."}\n```', []).message == \
+        "Keep your elbow under the ball."
+
+
+def test_a_dropped_trailing_colon_in_a_cited_id_is_restored_only_when_unambiguous():
+    from types import SimpleNamespace
+
+    from backend.app.agent.coaching_narrative import canonical_ids
+    from backend.app.agent.response import CoachAnswer
+
+    ledger = SimpleNamespace(records={"shot:a": {}}, facts={"frame:s:knee_dip:13:knee:": {}},
+                             frame_ids={"frame:s:knee_dip:13:knee:"})
+    answer = CoachAnswer.model_validate({
+        "message": "x", "evidence_ids": ["shot:a", "shot:b"], "frame_ids": ["frame:s:knee_dip:13:knee"],
+        "facts": [{"evidence_id": "frame:s:knee_dip:13:knee", "field": "annotation.angle_deg"}]})
+    canonical_ids(answer, ledger)
+    assert answer.evidence_ids == ["shot:a", "shot:b"]
+    assert answer.frame_ids == ["frame:s:knee_dip:13:knee:"]
+    assert answer.facts[0].evidence_id == "frame:s:knee_dip:13:knee:"
+
+
+def test_gemini_does_not_wait_out_a_spent_daily_quota():
+    from backend.app.agent.gemini_provider import GeminiProvider
+
+    calls = []
+
+    def respond(request):
+        calls.append(1)
+        return httpx.Response(429, json={"error": {"details": [{"retryDelay": "34192s"}]}})
+
+    with GeminiProvider("test-only", transport=httpx.MockTransport(respond), retry_delays=(0, 0)) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            client.respond(model="gemini-3.6-flash", instructions="x", inputs=[], schema=None)
+    assert len(calls) == 1
+
+
+def test_gemini_gets_the_reply_format_addendum(monkeypatch):
+    from backend.app.agent.coaching_agent import GEMINI_STYLE, SYSTEM_INSTRUCTION, coaching_instructions
+    from backend.app.agent.provider import provider_settings
+
+    monkeypatch.setenv("SHOTCOACH_PROVIDER", "gemini")
+    assert coaching_instructions(provider_settings()).endswith(GEMINI_STYLE)
+    monkeypatch.setenv("SHOTCOACH_PROVIDER", "openai")
+    assert coaching_instructions(provider_settings()) == SYSTEM_INSTRUCTION

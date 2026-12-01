@@ -1,6 +1,6 @@
 # AI Basketball ShotCoach
 
-An AI basketball coach that analyses free-throw videos. Computer vision measures the player's shooting form and the ball's flight. ShotCoach stores the results per player and uses the configured coaching provider to answer questions with those measurements, the player's history and curated coaching knowledge. OpenAI is the default.
+An AI basketball coach that analyses free-throw videos. Computer vision measures the player's shooting form and the ball's flight. ShotCoach stores the results per player and uses the configured coaching provider to answer questions with those measurements, the player's history and curated coaching knowledge. Gemini is the default.
 
 ## How it works
 
@@ -72,10 +72,10 @@ Requires Python 3.13. Run all commands from the project root.
 
    | Key | Used for | Where to get it |
    |---|---|---|
-   | `OPENAI_API_KEY` | The coaching agent | [OpenAI API keys](https://platform.openai.com/api-keys) |
+   | `GEMINI_API_KEY` | The coaching agent | [Google AI Studio](https://aistudio.google.com/apikey) |
    | `ROBOFLOW_API_KEY` | Hoop detection when uploading a video | [Roboflow](https://roboflow.com) workspace settings |
 
-   The coach defaults to OpenAI with `gpt-4.1-mini`. Set `SHOTCOACH_PROVIDER=gemini` and `GEMINI_API_KEY` to use Gemini. Set `SHOTCOACH_MODEL` to select the model for the active provider. The provider-specific `OPENAI_MODEL` and `GEMINI_MODEL` also work when `SHOTCOACH_MODEL` is unset. The local fallback is available when the selected provider has no key.
+   The coach defaults to Gemini with `gemini-3.6-flash`. Set `SHOTCOACH_PROVIDER=openai` and `OPENAI_API_KEY` to use OpenAI instead. Set `SHOTCOACH_MODEL` to select the model for the active provider. The provider-specific `OPENAI_MODEL` and `GEMINI_MODEL` also work when `SHOTCOACH_MODEL` is unset. The local fallback is available when the selected provider has no key.
 
    Never commit `.env`; it is listed in `.gitignore`.
 

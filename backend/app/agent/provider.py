@@ -40,7 +40,7 @@ class ProviderSettings:
 
 
 def provider_settings():
-    name = (os.getenv("SHOTCOACH_PROVIDER") or "openai").strip().lower()
+    name = (os.getenv("SHOTCOACH_PROVIDER") or "gemini").strip().lower()
     if name == "openai":
         model_env, default, key_env = "OPENAI_MODEL", "gpt-4.1-mini", "OPENAI_API_KEY"
     elif name == "gemini":

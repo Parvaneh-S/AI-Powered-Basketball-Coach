@@ -128,9 +128,15 @@ class AnswerValidationError(ValueError):
         super().__init__(" ".join(str(issue) for issue in issues))
 
 
+def strip_json_fence(raw):
+    """Accept a JSON answer wrapped in a Markdown code fence, which some models add."""
+    match = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", raw, re.DOTALL)
+    return match.group(1) if match else raw
+
+
 def parse_answer(raw, discarded):
     """Parse the message first. A malformed optional field cannot erase the reply."""
-    payload = json.loads(raw)
+    payload = json.loads(strip_json_fence(raw))
     if not isinstance(payload, dict):
         return CoachAnswer.model_validate(payload)
     answer = CoachAnswer.model_validate({"message": payload.get("message")})
@@ -584,10 +590,34 @@ def validate_practice(proposal, ledger):
     return option
 
 
+def canonical_ids(answer, ledger):
+    """Restore an evidence ID whose trailing colon a model dropped, when only one known ID matches.
+
+    Frame IDs end with an empty optional segment (for example ``...:knee:``) and some models
+    copy them without the final colon. Any other difference is still rejected by validation.
+    """
+    known = set(ledger.records) | set(ledger.frame_ids) | set(ledger.facts)
+    stripped = {}
+    for key in known:
+        stripped.setdefault(key.rstrip(":"), []).append(key)
+
+    def fix(value):
+        if value in known:
+            return value
+        matches = stripped.get(value.rstrip(":"), [])
+        return matches[0] if len(matches) == 1 else value
+
+    answer.evidence_ids = [fix(value) for value in answer.evidence_ids]
+    answer.frame_ids = [fix(value) for value in answer.frame_ids]
+    for ref in answer.facts:
+        ref.evidence_id = fix(ref.evidence_id)
+
+
 def validate_answer(answer, ledger, discarded=None):
     """Sanitize optional components, then collect independent problems in the spoken reply."""
     discarded = [] if discarded is None else discarded
     ctx = ledger.ctx
+    canonical_ids(answer, ledger)
     def discard(field, reason):
         discarded.append({"field": field, "reason": reason})
 
