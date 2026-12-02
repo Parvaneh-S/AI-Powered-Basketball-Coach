@@ -627,8 +627,6 @@ class EvidenceContext:
             candidates = self.tools.shots if self.visual_across_sessions else (
                 self.tools.recording_shots or self.tools.session_shots or self.tools.shots
             )
-        if self.visual_outcome_pair:
-            candidates = [shot for shot in candidates if shot.outcome_source == "manual"]
         sources = {video_id: video_source(video_id) for video_id in {shot.video_id for shot in candidates}}
         candidates = [shot for shot in candidates if (source := sources[shot.video_id])
                       and (not focus or source[0] != "annotated video")]
@@ -693,7 +691,7 @@ class EvidenceContext:
                 f"of {len(misses)} attempts labelled missed. That describes the flight we could observe.")
         self.observations[key] = Observation(text=text, evidence_ids=[key], technical={
             "session_id": self.tools.session_id, "shot_ids": supported, "sample_shots": len(supported),
-            "labelled_misses": len(misses), "provenance": "experimental 2D rim crossing detector",
+            "labelled_misses": len(misses), "provenance": "2D rim crossing detector",
         })
         self.observation_topics[key] = "distance"
 
@@ -702,11 +700,11 @@ class EvidenceContext:
         outcome = evidence["outcome"]
         label = evidence["outcome_source"]
         if outcome == "unknown":
-            text = "The result of this shot is unconfirmed."
+            text = "The result of this shot is unknown."
         elif label == "player label":
             text = f"You recorded this shot as {outcome}."
         else:
-            text = f"The ball tracker estimates this shot was {outcome}."
+            text = f"This shot was {outcome}."
         geometry = evidence.get("ball_flight", {}).get("path_relative_to_rim") or {}
         if outcome == "missed" and geometry.get("interpretation"):
             text += " " + geometry["interpretation"]
@@ -794,11 +792,51 @@ class EvidenceContext:
             self.observations[key] = Observation(text=text, evidence_ids=[key], technical={
                 **result, "field": field, "unit": MEASUREMENTS[field]["unit"],
                 "conditions": self.profile["conditions"], "provenance": self.profile["provenance"],
-                "auto_label_count": self.profile["auto_label_count"],
             })
             self.observation_topics[key] = METRIC_GUIDANCE[field]
             self.add_knowledge(METRIC_GUIDANCE[field])
+        self.add_profile_findings()
         return self.profile_summary()
+
+    def add_profile_findings(self):
+        """Observations for the consistency and miss-direction findings of the current profile."""
+        def fingerprint(*parts):
+            return hashlib.sha256(json.dumps(
+                [self.tools.player, self.tools.session_id, self.profile.get("conditions"), *parts], sort_keys=True,
+            ).encode()).hexdigest()[:16]
+
+        consistency = self.profile.get("consistency") or {}
+        if consistency.get("result") == "misses_further_from_makes":
+            key = f"consistency:{fingerprint(consistency)}"
+            names = [MEASUREMENTS[field]["name"].lower() for field in consistency["largest_deviation_features"]]
+            strays = f", mostly in {' and '.join(names)}" if names else ""
+            self.observations[key] = Observation(
+                text=(f"Your misses strayed further from your usual make motion than your makes did{strays} "
+                      f"({consistency['n_made']} makes and {consistency['n_missed']} misses with usable measurements)."),
+                evidence_ids=[key],
+                technical={**consistency, "conditions": self.profile.get("conditions"),
+                           "provenance": self.profile.get("provenance")},
+            )
+            self.observation_topics[key] = "routine"
+            self.add_knowledge("routine")
+
+        directions = self.profile.get("miss_direction") or {}
+        for pattern in directions.get("likely_patterns", ()):
+            field, miss_type = pattern["field"], pattern["miss_type"]
+            result = directions["features"][field][miss_type]
+            key = f"miss_split:{field}:{miss_type}:{fingerprint(result)}"
+            lean = "higher" if pattern["direction"] == "higher_on_makes" else "lower"
+            self.observations[key] = Observation(
+                text=(f"On your makes, the measured {MEASUREMENTS[field]['name'].lower()} tended to be {lean} "
+                      f"than on your {miss_type} misses ({result['n_made']} makes and "
+                      f"{result[f'n_{miss_type}']} {miss_type} misses seen from the side)."),
+                evidence_ids=[key],
+                technical={**result, "field": field, "miss_type": miss_type, "unit": MEASUREMENTS[field]["unit"],
+                           "conditions": self.profile.get("conditions"),
+                           "provenance": self.profile.get("provenance")},
+            )
+            self.observation_topics[key] = METRIC_GUIDANCE[field]
+            self.add_knowledge(METRIC_GUIDANCE[field])
 
     def profile_summary(self):
         return {
@@ -806,7 +844,8 @@ class EvidenceContext:
             "features": {field: {key: value[-12:] if key.endswith("_shot_ids") else value
                                  for key, value in data.items()}
                          for field, data in self.profile.get("features", {}).items()},
-            "observation_ids": [key for key in self.observations if key.startswith("pattern:")],
+            "observation_ids": [key for key in self.observations
+                                if key.startswith(("pattern:", "consistency:", "miss_split:"))],
         }
 
     def retrieve_session(self) -> dict:
@@ -833,7 +872,7 @@ class EvidenceContext:
         result = personal_profile(history, anchor)
         reviewed = {}
         for session_id, group in groups.items():
-            profile = personal_profile([shot for shot in group if shot.outcome_source == "manual"], anchor)
+            profile = personal_profile(group, anchor)
             reviewed[session_id] = {
                 field: {key: profile["features"][field][key] for key in ("direction", "n_made", "n_missed")}
                 for field in profile.get("likely_patterns", ())
@@ -847,7 +886,7 @@ class EvidenceContext:
                                      "status": "recurring" if len(set(directions.values())) == 1 else "mixed"}
         return {key: value for key, value in result.items() if key != "features"} | {
             "sessions_reviewed": list(groups), "session_associations": reviewed, "recurrence": recurrence,
-            "recurrence_outcome_source": "player-confirmed outcomes",
+            "recurrence_outcome_source": "all detected and player-labelled outcomes",
             "features": {field: {key: value[-10:] if key.endswith("_shot_ids") else value
                                  for key, value in data.items()}
                          for field, data in result.get("features", {}).items()}
@@ -1100,8 +1139,7 @@ class EvidenceContext:
             return unavailable
         if second_shot_id and second == shot:
             return unavailable
-        if self.visual_outcome_pair and (not second or {shot.outcome, second.outcome} != {"made", "missed"}
-                                         or any(item.outcome_source != "manual" for item in shots)):
+        if self.visual_outcome_pair and (not second or {shot.outcome, second.outcome} != {"made", "missed"}):
             return unavailable
         if second:
             matching = (requested or ("release",))[:min(2, remaining // 2)]

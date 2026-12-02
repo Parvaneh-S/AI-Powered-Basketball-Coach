@@ -640,11 +640,25 @@ class AuthorEvidence:
     @staticmethod
     def compact_record(key, record):
         if key == "profile:current":
-            return {name: record[name] for name in ("status", "counts", "conditions", "likely_patterns", "observation_ids")
+            consistency = record.get("consistency") or {}
+            directions = record.get("miss_direction") or {}
+            return {name: record[name] for name in ("status", "counts", "conditions", "likely_patterns",
+                                                    "largest_differences", "observation_ids")
                     if name in record} | {
-                "features": {name: {field: row[field] for field in ("result", "n_made", "n_missed") if field in row}
-                             for name, row in record.get("features", {}).items()}
-            }
+                "features": {name: {field: row[field] for field in ("result", "reason", "n_made", "n_missed")
+                                    if field in row}
+                             for name, row in record.get("features", {}).items()},
+            } | ({"consistency": {field: consistency[field] for field in ("result", "reason", "n_made", "n_missed")
+                                  if field in consistency}} if consistency else {}) | (
+                {"miss_direction": {field: directions[field] for field in ("status", "counts", "likely_patterns")
+                                    if field in directions}} if directions else {})
+        if key.startswith(("consistency:", "miss_split:")):
+            fields = ("field", "miss_type", "unit", "n_made", "n_missed", "n_short", "n_long", "mean_made",
+                      "mean_short", "mean_long", "direction", "effect_size", "mean_distance_made",
+                      "mean_distance_missed", "largest_deviation_features")
+            technical = record["technical"]
+            return {"topic": record["topic"],
+                    "technical": {name: technical[name] for name in fields if name in technical}}
         if key.startswith("pattern:"):
             fields = ("field", "unit", "n_made", "n_missed", "mean_made", "mean_missed", "direction", "effect_size")
             return {"topic": record["topic"],
@@ -738,8 +752,39 @@ def canonical_fact_field(field, catalog):
     return matches[0] if len(matches) == 1 else field
 
 
-def validate_answer(answer, ledger, discarded=None):
-    """Sanitize optional components, then collect independent problems in the spoken reply."""
+# Words that only make sense to someone who reads the measurements, not to a player.
+TAKEAWAY_JARGON = re.compile(
+    r"[\d%°_{}]|\b(?:degrees?|milliseconds?|ms|angles?|percent(?:age)?|standard deviations?|spread|"
+    r"effect size|p[- ]?values?|statistic\w*|significan\w*|measurements?|data|evidence|2D|pose|tracker|"
+    r"frames?|session_\w+|largest_deviation\w*)\b", re.I,
+)
+
+
+def validate_takeaway(text, ctx):
+    """Problems that keep the key takeaway from being a short, plain-language answer."""
+    field = "key_takeaway"
+    if not text or not text.strip():
+        return [NarrativeValidationError(
+            f"{field}: add one or two short sentences that answer the player's question in everyday words.",
+            kind="contract")]
+    issues = []
+    sentences = [part for part in re.split(r"(?<=[.!?])\s+", text.strip()) if part]
+    if len(sentences) > 2:
+        issues.append(NarrativeValidationError(f"{field}: use at most two short sentences."))
+    if jargon := TAKEAWAY_JARGON.search(text):
+        issues.append(NarrativeValidationError(
+            f"{field}: say it in everyday words a beginner understands, with no numbers, units, "
+            f"angle names or analysis terms ('{jargon[0]}'). Describe what the player does and should do."))
+    checks, _ = validate_text(text, field, ctx)
+    return issues + checks
+
+
+def validate_answer(answer, ledger, discarded=None, *, final=False):
+    """Sanitize optional components, then collect independent problems in the spoken reply.
+
+    With final (the repaired attempt), a key takeaway that still fails is dropped instead of
+    failing the whole answer.
+    """
     discarded = [] if discarded is None else discarded
     ctx = ledger.ctx
     canonical_ids(answer, ledger)
@@ -747,6 +792,21 @@ def validate_answer(answer, ledger, discarded=None):
         discarded.append({"field": field, "reason": reason})
 
     issues = []
+    missing_takeaway = []
+    if answer.key_takeaway:
+        # The app shows the takeaway in bold itself; stray Markdown emphasis would break that.
+        answer.key_takeaway = re.sub(r"\*+|_{2,}", "", answer.key_takeaway).strip()
+    takeaway_issues = validate_takeaway(answer.key_takeaway, ctx)
+    if takeaway_issues and (final or not answer.key_takeaway):
+        # A missing takeaway alone is not worth a second model call; it is requested only
+        # when the answer is repaired for another reason (added to the issues further down).
+        if answer.key_takeaway:
+            discard("key_takeaway", " ".join(str(issue) for issue in takeaway_issues))
+        answer.key_takeaway = None
+        if not final:
+            missing_takeaway = takeaway_issues
+    else:
+        issues.extend(takeaway_issues)
     if answer.instructional_resource_id and answer.instructional_resource_id not in ledger.resource_ids:
         discard("instructional_resource_id", "Resource was not offered by the reviewed catalog")
         answer.instructional_resource_id = None
@@ -843,7 +903,8 @@ def validate_answer(answer, ledger, discarded=None):
             issues.append(NarrativeValidationError("visual: the stated movement needs corroborating phase images.",
                                                   evidence_ids=sorted(ledger.images_sent)))
     # "A clear pattern" needs a likely pattern in the player's data; "no clear pattern" is fine.
-    likely = (ctx.profile or {}).get("likely_patterns") or (ctx.session or {}).get("likely_patterns")
+    likely = ((ctx.profile or {}).get("likely_patterns") or (ctx.session or {}).get("likely_patterns")
+              or any(key.startswith(("consistency:", "miss_split:")) for key in ctx.observations))
     if not likely and (claim := unsupported_clear_pattern(answer.message)):
         issues.append(NarrativeValidationError(
             f"message: '{claim}' is not supported; no measurement shows a likely pattern between "
@@ -973,7 +1034,7 @@ def validate_answer(answer, ledger, discarded=None):
     answer.facts = references
 
     if issues:
-        raise AnswerValidationError(issues)
+        raise AnswerValidationError(issues + missing_takeaway)
     return values, option
 
 
@@ -1037,7 +1098,8 @@ def render_answer(answer, ledger, values, option):
     decision = Decision(intent="practice" if option else intent, observation_ids=observations,
                         knowledge_id=topic, adaptation=answer.adaptation)
     result = CoachingResponse(response_type=intent, message=resolve(answer.message), session_summary=ctx.session,
-        show_details=ctx.memory.get("preferences", {}).get("explanation_style") == "detailed")
+        show_details=ctx.memory.get("preferences", {}).get("explanation_style") == "detailed",
+        key_takeaway=answer.key_takeaway)
     result.video_references = [ctx.frames[key].public() | {
         "outcome": ctx.tools.resolve(ctx.frames[key].shot_id).outcome,
         "outcome_source": ctx.tools.resolve(ctx.frames[key].shot_id).outcome_source,

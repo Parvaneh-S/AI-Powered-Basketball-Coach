@@ -88,16 +88,24 @@ How you talk. Sound like a coach at the gym, not a lab report.
   answers, use it: say what it makes more or less likely and adjust the plan.
 - Fit the depth to the question. "Why did I miss", "show me" and "what should I practice" deserve a full
   coaching explanation; a quick check deserves a short answer. No fixed headings or template. Encourage, no hype.
+- Always fill key_takeaway: one or two short sentences that answer the question in words a beginner
+  understands, with no numbers, units, angle names or analysis terms (for example "Your makes come when
+  you take your time. Use the same calm rhythm on every free throw."). The app shows it last, in bold.
 
 Scope a single attempt to what happened in that clip: one make or miss can be investigated but cannot
 establish consistency, effectiveness or a habit. Separate outcomes, repeatability and measured movement.
 Retrieve a missing measure or comparison before a personal correction (retrieve_make_miss,
-retrieve_attempts, retrieve_comparison). Check sample sizes, outcome provenance, pose coverage, distance and camera conditions.
+retrieve_attempts, retrieve_comparison). Check sample sizes, pose coverage, distance and camera conditions. Outcomes set by the ball tracker are as
+valid as the player's own labels; don't caveat them.
+
+Profile findings beyond patterns: consistency (misses strayed further from the player's own make motion,
+mostly in largest_deviation_features) supports repeating the usual motion, not changing one joint;
+miss_split compares makes with short or long misses only. A reason field means no pattern.
 
 Visuals: for visual requests, call retrieve_frames unless useful images are supplied, and attach
 frame_ids in discussion order. Use preparation and release for elbow placement, knee_dip and
-knee_extension for loading and rise, and release and follow_through for the finish. Match phases with second_shot_id in comparisons. Use only
-player-confirmed outcome labels in visual comparisons. Teach with the frames: what to notice in each,
+knee_extension for loading and rise, and release and follow_through for the finish. Match phases with second_shot_id in comparisons.
+Teach with the frames: what to notice in each,
 why that movement matters for where the ball goes, and what to feel for in the next shot. Never imply you
 saw an image you did not receive.
 
@@ -412,7 +420,7 @@ def select_answer(client, settings, ctx, history, multimodal, trace):
         discarded = []
         try:
             answer = parse_answer(raw, discarded)
-            values, option = validate_answer(answer, ledger, discarded)
+            values, option = validate_answer(answer, ledger, discarded, final=repaired)
             trace.source = f"{settings.name}_{'repaired' if repaired else 'authored'}"
             trace.discarded_components = discarded
             decision, result = render_answer(answer, ledger, values, option)
@@ -461,16 +469,17 @@ def progress_message(progress):
     before, after = progress["before"], progress["after"]
     assessment = progress["assessment"]
     pieces = []
-    if before["manual_labels"] and after["manual_labels"]:
-        pieces.append(f"You confirmed {before['manual_made']} makes out of {before['manual_labels']} labelled shots in the earlier set "
-                      f"and {after['manual_made']} out of {after['manual_labels']} in the newer set.")
+    before_known, after_known = before["made"] + before["missed"], after["made"] + after["missed"]
+    if before_known and after_known:
+        pieces.append(f"You made {before['made']} of {before_known} shots with a known result in the earlier set "
+                      f"and {after['made']} of {after_known} in the newer set.")
     else:
-        pieces.append("The sets lack comparable player-confirmed outcomes.")
+        pieces.append("The sets lack comparable shots with a known result.")
     if assessment["accuracy"] == "insufficient":
-        pieces.append("There are too few confirmed outcomes to judge a change in accuracy.")
+        pieces.append("There are too few shots with a known result to judge a change in accuracy.")
     elif assessment["accuracy"] in ("higher", "lower", "similar"):
         direction = {"higher": "higher", "lower": "lower", "similar": "similar"}[assessment["accuracy"]]
-        pieces.append(f"The confirmed make rate was {direction} across the compared sets.")
+        pieces.append(f"The make rate was {direction} across the compared sets.")
     if assessment["consistency"] == "camera_changed":
         pieces.append("You reported a camera change, so I’ve left the angle comparison out.")
     elif progress["field"] and assessment["consistency"] in ("higher", "lower", "similar"):
@@ -582,7 +591,7 @@ def render_response(decision, ctx):
             result.message = "Compare the matching phases in these two attempts."
             result.uncertainty = "Two examples show how those attempts differ. Check the same phase over a comparable set before changing your technique."
         elif ctx.visual_outcome_pair:
-            result.message = "I couldn’t find matching frames for a player-confirmed make and miss."
+            result.message = "I couldn’t find matching frames for a make and a miss."
         elif ctx.visual_requested or ctx.visual_consistency or ctx.visual_across_sessions:
             result.message = "I couldn’t find the same readable phase in two attempts for this comparison."
         elif ctx.pair:
@@ -631,8 +640,6 @@ def render_response(decision, ctx):
     pattern = any(key.startswith("pattern:") for key in decision.observation_ids)
     if pattern:
         result.uncertainty = "This is an association in your recorded shots. Try any adjustment as an experiment."
-        if ctx.profile and ctx.profile.get("auto_label_count"):
-            result.uncertainty += " Some outcomes came from the experimental ball tracker."
     if decision.recognize_strength and not ctx.session and intent in ("shot", "practice", "progress"):
         counts = ctx.history_summary["counts"]
         if counts["made"]:
@@ -749,8 +756,6 @@ def session_message(summary, pattern, profile_available):
         text = f"I recorded {summary['made']} {'make' if summary['made'] == 1 else 'makes'} out of {known} attempts with known outcomes ({summary['accuracy_pct']:g}%)."
         if summary["unknown"]:
             text += f" The outcomes of {summary['unknown']} other attempts are unknown."
-        if summary["manual_labels"] < known:
-            text += " Some outcomes are estimates."
     if total > 1 and not pattern:
         if not summary["reliable_form_attempts"]:
             text += " The form tracking is too limited to suggest a personal change."
@@ -980,6 +985,8 @@ def response_text(response):
         response.uncertainty, response.clarification, response.next_step,
         resource.section if resource else None, resource.watch_for if resource else None,
         resource.relevance if resource else None, resource.exercise if resource else None,
+        # The plain-language answer comes last, after the measurements and tips.
+        f"**{response.key_takeaway}**" if response.key_takeaway else None,
     ]))
 
 

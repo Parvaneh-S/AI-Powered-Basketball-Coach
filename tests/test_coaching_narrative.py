@@ -39,8 +39,11 @@ def input_packet(client):
     return json.loads(client.calls[0]["inputs"][0]["content"][0]["text"])
 
 
-def repair_details(client, call=-1):
-    return json.loads(client.calls[call]["inputs"][-1]["content"][0]["text"])["validation_details"]
+def repair_details(client, call=-1, *, include_takeaway=False):
+    """The problems sent back for repair. A repair also asks for a missing key takeaway; that
+    request is left out unless include_takeaway, so tests see only the problem they set up."""
+    details = json.loads(client.calls[call]["inputs"][-1]["content"][0]["text"])["validation_details"]
+    return [item for item in details if include_takeaway or item["field"] != "key_takeaway"]
 
 
 def proposal(drill="focused_shooting", topic="arm", **overrides):
@@ -191,7 +194,7 @@ def test_shot_packet_distinguishes_reliability_events_and_flight():
     assert evidence["measurements"]["shooting_motion_ms"]["value"] is None
     assert evidence["ball_flight"]["status"] == "available_2d"
     assert evidence["ball_flight"]["rim_crossing_estimate"]["x"] == 12.5
-    assert evidence["outcome_source"] in ("experimental detector", "player label")
+    assert evidence["outcome_source"] in ("automatic detection", "player label")
     assert "release_frame" in evidence["events"]
     assert result.provenance["source"] == "openai_authored"
 
@@ -603,3 +606,55 @@ def test_failed_advice_can_prompt_investigation_without_a_replacement_drill():
     assert "focused_shooting" not in input_packet(client)["eligible_practice"]
     assert result.previous_focus["id"] == case["memory"]["recommendations"][0]["id"]
     assert result.message == answer["message"] and result.practice is None
+
+
+TAKEAWAY = "Your makes and misses look alike so far. Keep shooting the same calm way and we will learn more."
+
+
+def test_plain_key_takeaway_is_kept_and_shown_last():
+    message = "The evidence does not establish a specific personal cause."
+    result, client = ask("Why did I miss?", [{"message": message, "key_takeaway": TAKEAWAY}])
+    assert result.provenance["source"] == "openai_authored" and len(client.calls) == 1
+    assert result.key_takeaway == TAKEAWAY
+    assert response_text(result).endswith(f"**{TAKEAWAY}**")
+
+
+@pytest.mark.parametrize("takeaway", [
+    "Your release elbow angle was 12 degrees straighter on makes.",
+    "Keep the elbow angle the same.",
+    "The data shows no clear difference yet.",
+    "One. Two short ones. And a third sentence is too many.",
+])
+def test_technical_key_takeaway_is_repaired_in_plain_words(takeaway):
+    message = "The evidence does not establish a specific personal cause."
+    result, client = ask("Why did I miss?", [{"message": message, "key_takeaway": takeaway},
+                                             {"message": message, "key_takeaway": TAKEAWAY}])
+    assert [item["field"] for item in repair_details(client, include_takeaway=True)] == ["key_takeaway"]
+    assert result.provenance["source"] == "openai_repaired"
+    assert result.key_takeaway == TAKEAWAY
+
+
+def test_key_takeaway_that_stays_technical_is_dropped_not_the_answer():
+    message = "The evidence does not establish a specific personal cause."
+    technical = {"message": message, "key_takeaway": "Your knee angle was 98 degrees."}
+    result, _ = ask("Why did I miss?", [technical, technical])
+    assert result.provenance["source"] == "openai_repaired"
+    assert result.message == message and result.key_takeaway is None
+    assert "key_takeaway" in [item["field"] for item in result.provenance["discarded_components"]]
+
+
+def test_missing_key_takeaway_alone_costs_no_repair_but_is_requested_with_one():
+    message = "The evidence does not establish a specific personal cause."
+    result, client = ask("Why did I miss?", [{"message": message}])
+    assert len(client.calls) == 1 and result.key_takeaway is None
+    assert result.provenance["discarded_components"] == []
+
+    bad = {"message": "You missed because your arm was bent."}
+    _, client = ask("Why did I miss?", [bad, {"message": message, "key_takeaway": TAKEAWAY}])
+    assert "key_takeaway" in [item["field"] for item in repair_details(client, include_takeaway=True)]
+
+
+def test_bold_marks_inside_key_takeaway_are_removed():
+    result, _ = ask("Why did I miss?", [{"message": "The evidence does not establish a specific personal cause.",
+                                         "key_takeaway": f"**{TAKEAWAY}**"}])
+    assert result.key_takeaway == TAKEAWAY

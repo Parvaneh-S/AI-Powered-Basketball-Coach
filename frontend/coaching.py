@@ -253,6 +253,12 @@ def render_response(result, player, api_url, key, practice_link=None):
                              f"average on misses {amount(detail['mean_missed'], unit)} {unit}")
                 elif detail.get("outcome_source"):
                     st.caption(detail["outcome_source"])
+    if takeaway := result.get("key_takeaway"):
+        # The plain-language answer closes the feedback, after the measurements and tips. A labelled
+        # box sets it apart from the bold lead-ins the coach uses inside its paragraphs.
+        with st.container(border=True, key=f"{key}_takeaway"):
+            st.caption(":material/lightbulb: In short")
+            st.markdown(f"**{takeaway}**")
     resource = result.get("instructional_resource")
     resources = {}
     for item in [resource, *result.get("additional_resources", [])]:
