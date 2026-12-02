@@ -341,7 +341,12 @@ def render_response(result, player, api_url, key, practice_link=None):
         with st.container(key=f"{key}_resources"):
             for item in resources.values():
                 render_resource(item)
-    sources = [source for source in result.get("knowledge_references", []) if source["url"] not in resources]
+    sources = {}
+    for source in result.get("knowledge_references", []):
+        # Several coaching topics cite the same document; show each document once.
+        if source["url"] not in resources:
+            sources.setdefault(source["url"] or source["source"], source)
+    sources = list(sources.values())
     if sources:
         with st.expander("Supporting coaching sources"):
             for source in sources:

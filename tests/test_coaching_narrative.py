@@ -769,3 +769,15 @@ def test_a_failing_takeaway_picture_never_costs_the_answer(monkeypatch):
         "key_takeaway": ARM_TAKEAWAY, "takeaway_movement": "arm_extend_up"}])
     assert result.provenance["source"] == "openai_authored"
     assert result.key_takeaway == ARM_TAKEAWAY and result.takeaway_visual is None
+
+
+def test_a_document_cited_by_several_topics_is_listed_once():
+    from backend.app.agent.coaching_agent import unique_sources
+    from backend.app.agent.knowledge import KNOWLEDGE, supporting_context
+
+    references = [{"id": key, "source": KNOWLEDGE[key]["source"], "url": supporting_context(key)["url"]}
+                  for key in ("knees", "release", "routine", "finish")]
+    assert references[0]["url"] == references[1]["url"]  # both topics cite the same article
+    assert [item["id"] for item in unique_sources(references)] == ["knees", "routine"]
+    unnamed = [{"id": "a", "source": "Same book", "url": None}, {"id": "b", "source": "Same book", "url": None}]
+    assert [item["id"] for item in unique_sources(unnamed)] == ["a"]

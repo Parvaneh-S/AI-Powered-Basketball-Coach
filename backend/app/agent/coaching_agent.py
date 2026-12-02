@@ -39,6 +39,17 @@ TOTAL_COUNT = re.compile(
 MAX_TOOL_ROUNDS = 5
 
 
+def unique_sources(references):
+    """References with each document (its link, or its name when it has none) listed once, in order."""
+    seen, unique = set(), []
+    for reference in references:
+        document = reference.get("url") or reference.get("source")
+        if document not in seen:
+            seen.add(document)
+            unique.append(reference)
+    return unique
+
+
 def total_message(shots):
     """All-time makes, misses and make rate from the player's saved shots."""
     made = sum(shot.outcome == "made" for shot in shots)
@@ -922,6 +933,8 @@ def coach(player_name, question, *, selected=None, comparison=(), history=(), mu
         note = ("The AI coach reached its usage limit, so this answer comes straight from your saved data. "
                 "Wait a minute and ask again for a full answer.")
         result.guidance_note = " ".join(filter(None, (note, result.guidance_note)))
+    # Several catalog topics cite the same document; list each document once.
+    result.knowledge_references = unique_sources(result.knowledge_references)
     result.provenance = {
         "source": trace.source,
         "wording": "model_authored" if authored else "server_rendered",
