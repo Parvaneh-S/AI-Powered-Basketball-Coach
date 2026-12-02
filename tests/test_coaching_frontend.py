@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -272,7 +273,10 @@ def test_upload_preview_and_named_session_redirect(streamlit_app, monkeypatch):
     from backend.app.database.recordings import save_recording
     from backend.app.pipeline import video_pipeline
 
-    def analyze(path, player, arm, filename, session_id, *, session_name):
+    from backend.app.api import main
+
+    def analyze(path, player, arm, filename, session_id, *, session_name, progress):
+        progress("Running pose estimation", 0, 9)
         assert Path(path).read_bytes() == b"test upload"
         assert arm == "left"
         assert session_name == "Wednesday practice"
@@ -283,6 +287,8 @@ def test_upload_preview_and_named_session_redirect(streamlit_app, monkeypatch):
         return {"session_id": saved_id, "video_id": video_id}
 
     monkeypatch.setattr(video_pipeline, "process_single_shot_video", analyze)
+    # Run the background job inline so the test does not wait on a thread.
+    monkeypatch.setattr(main, "start_single_job_thread", main.run_single_shot_job)
     frontend, client = streamlit_app
     frontend.run(timeout=20)
     player = "Upload " + uuid4().hex
@@ -314,6 +320,62 @@ def test_upload_preview_and_named_session_redirect(streamlit_app, monkeypatch):
     sessions = client.get(f"/api/players/{player}/sessions").json()
     assert len(sessions) == 1 and sessions[0]["name"] == "Wednesday practice"
     assert sessions[0]["accuracy_pct"] is None
+
+
+def test_analysis_continues_after_leaving_the_upload_page(streamlit_app, monkeypatch):
+    from backend.app.api import main
+    from backend.app.database.recordings import save_recording
+
+    frontend, client = streamlit_app
+    frontend.run(timeout=20)
+    player, other = "Leaving " + uuid4().hex, "Other " + uuid4().hex
+    use_player(frontend, player)
+    job_id = "job_" + uuid4().hex[:12]
+    job = {"job_id": job_id, "mode": "single", "status": "running", "stage": "Tracking basketball",
+           "done": 4, "total": 9, "player_name": player, "original_filename": "IMG_1.MOV",
+           "created_at": "2026-12-02T00:00:00+00:00"}
+    monkeypatch.setitem(main.jobs, job_id, job)
+    assert client.get(f"/api/players/{player}/jobs").json()[0]["job_id"] == job_id
+    assert client.get(f"/api/players/{other}/jobs").json() == []
+
+    # Every other page shows the running analysis.
+    frontend.button(key="nav_sessions").click().run(timeout=20)
+    assert not frontend.exception
+    assert any(item.value == ":material/hourglass_top: **Analyzing IMG\\_1\\.MOV**" for item in frontend.markdown)
+
+    # It finishes while the player is on another page.
+    frontend.button(key="nav_home").click().run(timeout=20)
+    session_id = save_recording("leave_" + uuid4().hex, player, None, uuid4().hex, "IMG_1.MOV", [], {},
+                                session_name="Saved while away")
+    job.update(status="completed", done=9, result={"session_id": session_id, "video_id": "leave_clip"})
+    frontend.run(timeout=20)
+    assert not frontend.exception
+    assert any("Finished analyzing" in item.value for item in frontend.markdown)
+    frontend.button(key=f"job_open_{job_id}").click().run(timeout=20)
+    assert frontend.query_params["page"] == "session"
+    assert frontend.title[0].value == "Saved while away"
+
+    # Back on the upload page, a running analysis is picked up again: the form is
+    # shown locked and the page waits for the result, then opens the session.
+    second_id = "job_" + uuid4().hex[:12]
+    second = {**job, "job_id": second_id, "status": "running", "done": 2, "result": None}
+    monkeypatch.setitem(main.jobs, second_id, second)
+    other_session = save_recording("back_" + uuid4().hex, player, None, uuid4().hex, "IMG_2.MOV", [], {},
+                                   session_name="Picked up again")
+    waits, real_sleep = [], time.sleep
+
+    def finish_while_waiting(seconds):
+        if seconds != 2:  # Streamlit's own short pauses
+            return real_sleep(seconds)
+        waits.append(seconds)
+        second.update(status="completed", done=9, result={"session_id": other_session, "video_id": "back_clip"})
+
+    monkeypatch.setattr(time, "sleep", finish_while_waiting)
+    frontend.button(key="nav_sessions").click().run(timeout=20)
+    next(button for button in frontend.button if button.label == "Upload video").click().run(timeout=20)
+    assert not frontend.exception
+    assert waits and frontend.query_params["page"] == "session"
+    assert frontend.title[0].value == "Picked up again"
 
 
 def test_recording_video_supports_ranges_and_player_scoping(streamlit_app):

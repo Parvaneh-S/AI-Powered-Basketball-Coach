@@ -11,6 +11,7 @@ from frontend.service import (
     create_player,
     error_text,
     fetch_job,
+    fetch_player_jobs,
     fetch_players,
     fetch_recordings,
     fetch_sessions,
@@ -235,13 +236,15 @@ def home_page(sessions, players):
 def upload_page(player, sessions):
     st.button("Back to sessions", type="tertiary", icon=":material/arrow_back:", on_click=go, args=("sessions",))
     st.title("New practice recording")
-    if job_id := st.query_params.get("job"):
-        follow_upload_job(player, job_id)
-        return
+    # An analysis still running (just started, or picked up after visiting another page):
+    # the form stays on screen, locked, with the spinner under it.
+    job_id = st.query_params.get("job") or running_job(player)
+    busy = job_id is not None
     with st.container(key="recording_upload"):
         file = st.file_uploader("Upload your basketball recording", type=["mp4", "mov"],
                                 help="Drag and drop or browse for an MP4 or MOV. Maximum file size is 1 GB.",
-                                key=f"upload_file_{player}_{st.session_state.get('upload_revision', 0)}")
+                                key=f"upload_file_{player}_{st.session_state.get('upload_revision', 0)}",
+                                disabled=busy)
     if file is not None:
         st.video(file, format="video/quicktime" if file.name.lower().endswith(".mov") else "video/mp4")
         if file.name.lower().endswith(".mov"):
@@ -253,9 +256,10 @@ def upload_page(player, sessions):
     names = {item["session_id"]: f"{session_name(item)} · {date_label(item)}" for item in sessions}
     target = st.selectbox("Practice session", [NO_SESSION, *names],
                           format_func=lambda value: names.get(value, "Start a new session"),
-                          key=f"upload_session_{player}") or None
-    name = st.text_input("Session name (optional)", max_chars=100, key=f"upload_name_{player}") if target is None else None
-    arm = st.selectbox("Shooting arm", ["right", "left"], format_func=str.capitalize)
+                          key=f"upload_session_{player}", disabled=busy) or None
+    name = (st.text_input("Session name (optional)", max_chars=100, key=f"upload_name_{player}", disabled=busy)
+            if target is None else None)
+    arm = st.selectbox("Shooting arm", ["right", "left"], format_func=str.capitalize, disabled=busy)
     # "Full recording with session coaching" (mode "recording") is hidden here;
     # its backend endpoint is kept and can be offered again by adding it back.
     modes = {
@@ -264,7 +268,11 @@ def upload_page(player, sessions):
     }
     # No default: the player must choose, because each mode refuses the other kind of video.
     mode = st.radio("Analysis mode", list(modes), index=None, format_func=modes.__getitem__,
-                    key=f"upload_mode_{player}")
+                    key=f"upload_mode_{player}", disabled=busy)
+    if busy:
+        st.button("Analyze recording", type="primary", icon=":material/play_arrow:", disabled=True)
+        follow_upload_job(player, job_id)
+        return
     if not st.button("Analyze recording", type="primary", icon=":material/play_arrow:"):
         return
     if file is None:
@@ -277,8 +285,7 @@ def upload_page(player, sessions):
         st.error("The maximum upload size is 1 GB.")
         return
     try:
-        message = "Analyzing your shot" if mode == "single" else "Uploading your recording"
-        with st.spinner(message, show_time=True):
+        with st.spinner("Uploading your recording", show_time=True):
             result = upload_video(file, player, arm, target, name.strip() if name else None, mode)
         if "job_id" in result:
             st.query_params.from_dict({"page": "upload", "job": result["job_id"], "player": player})
@@ -301,45 +308,134 @@ def open_uploaded_session(player, session_id, video_id):
     st.rerun()
 
 
-def follow_upload_job(player, job_id):
-    progress = st.progress(0, text="Starting analysis")
+ACTIVE_JOB = ("queued", "running")
+
+
+def running_job(player):
+    """The player's analysis that is still running, if any."""
     try:
-        while True:
-            job = fetch_job(job_id)
-            if job["player_name"] != player:
-                st.info("This analysis belongs to another player.")
-                return
-            total = job.get("total") or 0
-            done = job.get("done") or 0
-            stage = job["stage"]
-            if total and job.get("mode") == "recording":
-                stage = f"{stage} ({done:,} of {total:,} frames)"
-            progress.progress(min(done / total, 1.0) if total else 0, text=stage)
-            if job["status"] == "failed":
-                st.error(job["error"])
-                break
-            if job["status"] == "completed":
-                result = job["result"]
-                if job.get("mode") == "recording":
-                    open_uploaded_session(player, result["session_id"], result["video_id"])
-                    return
-                if result["shots_analysed"]:
-                    st.session_state.clip_results = (player, result)
-                    first_clip = next(shot["video_id"] for shot in result["shots"] if shot["status"] == "success")
-                    open_uploaded_session(player, result["session_id"], first_clip)
-                st.error("No shot clips could be analyzed.")
-                st.dataframe(result["shots"], hide_index=True)
-                break
-            sleep(2)
+        return next((job["job_id"] for job in fetch_player_jobs(player) if job["status"] in ACTIVE_JOB), None)
+    except requests.RequestException:
+        return None
+
+
+def job_progress(job):
+    """Progress fraction and label for an analysis."""
+    total = job.get("total") or 0
+    done = job.get("done") or 0
+    stage = job["stage"]
+    if total and done < total:
+        if job.get("mode") == "recording":
+            stage = f"{stage} ({done:,} of {total:,} frames)"
+        elif job.get("mode") == "single":
+            stage = f"{stage} (step {done + 1} of {total})"
+    return (min(done / total, 1.0) if total else 0), stage
+
+
+def job_target(job):
+    """(session_id, video_id) a completed analysis saved, or None when nothing was saved."""
+    result = job.get("result") or {}
+    if job.get("mode") in ("single", "recording"):
+        return result["session_id"], result["video_id"]
+    clip = next((shot["video_id"] for shot in result.get("shots", []) if shot["status"] == "success"), None)
+    return (result["session_id"], clip) if result.get("shots_analysed") and clip else None
+
+
+def open_job_session(player, job):
+    st.session_state.get("watched_jobs", {}).pop(job["job_id"], None)
+    if job.get("mode") == "multi":
+        st.session_state.clip_results = (player, job["result"])
+    open_uploaded_session(player, *job_target(job))
+
+
+@st.fragment(run_every=3)
+def analysis_status(player):
+    """
+    Show the player's running analyses on every page and
+    announce the ones this browser saw finish.
+    """
+    try:
+        jobs = fetch_player_jobs(player)
+    except requests.RequestException:
+        return
+    watched = st.session_state.setdefault("watched_jobs", {})
+    for job in jobs:
+        job_id, status = job["job_id"], job["status"]
+        name = markdown_text(job.get("original_filename") or "your video")
+        if status in ACTIVE_JOB:
+            watched[job_id] = status
+            with st.container(border=True, key=f"job_status_{job_id}"):
+                text, action = st.columns([3, 1.3], vertical_alignment="center")
+                text.markdown(f":material/hourglass_top: **Analyzing {name}**")
+                text.progress(*job_progress(job))
+                if action.button("View progress", key=f"job_view_{job_id}", type="tertiary",
+                                 icon=":material/arrow_forward:", icon_position="right"):
+                    go("upload")
+                    st.query_params["job"] = job_id
+                    st.rerun()
+            continue
+        if job_id not in watched:
+            continue
+        if watched[job_id] in ACTIVE_JOB:
+            # It just finished: reload the whole page so the new session is listed.
+            watched[job_id] = status
+            st.rerun()
+        with st.container(border=True, key=f"job_status_{job_id}"):
+            text, action = st.columns([3, 1.3], vertical_alignment="center")
+            target = job_target(job) if status == "completed" else None
+            if target:
+                text.markdown(f":material/check_circle: **Finished analyzing {name}.**")
+                if action.button("Open session", key=f"job_open_{job_id}", type="primary"):
+                    open_job_session(player, job)
+            else:
+                text.markdown(f":material/error: **Could not analyze {name}.** "
+                              + markdown_text(job.get("error") or "No shots could be analyzed."))
+            if action.button("Dismiss", key=f"job_dismiss_{job_id}", type="tertiary"):
+                watched.pop(job_id, None)
+                st.rerun()
+
+
+def upload_another():
+    if st.button("Upload another video"):
+        st.query_params.pop("job", None)
+        st.rerun()
+
+
+def follow_upload_job(player, job_id):
+    """
+    Wait for an analysis under a spinner with a running timer. Moving to
+    another page stops only this wait; the analysis continues on the backend.
+    """
+    try:
+        job = fetch_job(job_id)
+        if job["player_name"] != player:
+            st.info("This analysis belongs to another player.")
+            return
+        message = "Analyzing your shot" if job.get("mode") == "single" else "Analyzing your recording"
+        with st.spinner(message, show_time=True):
+            # A practice video also shows how many of its shots are done.
+            progress = st.empty() if job.get("mode") != "single" else None
+            while job["status"] in ACTIVE_JOB:
+                if progress is not None:
+                    progress.progress(*job_progress(job))
+                sleep(2)
+                job = fetch_job(job_id)
     except requests.RequestException as error:
         show_request_error(error)
-        if error.response is None or error.response.status_code != 404:
+        if error.response is not None and error.response.status_code == 404:
+            upload_another()
+        else:
             st.button("Retry progress")
-            return
-    finally:
-        progress.empty()
-    st.query_params.pop("job", None)
-    st.button("Upload another video")
+        return
+    if job["status"] == "completed" and job_target(job):
+        open_job_session(player, job)
+    st.session_state.get("watched_jobs", {}).pop(job_id, None)
+    if job["status"] == "failed":
+        st.error(job["error"])
+    else:
+        st.error("No shot clips could be analyzed.")
+        st.dataframe(job["result"]["shots"], hide_index=True)
+    upload_another()
 
 
 def sessions_page(sessions):
@@ -568,6 +664,8 @@ def main():
             st.write("Add a player to start uploading recordings. Each player gets their own history and coaching.")
             player_controls(players, "start")
             return
+        if page != "upload":
+            analysis_status(player)
         sessions = fetch_sessions(player)
         if page == "home":
             home_page(sessions, players)

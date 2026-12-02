@@ -98,7 +98,9 @@ def upload_video(file, player_name, shooting_arm, session_id=None, session_name=
         "single": "/api/shots/upload",
         "multi": "/api/shots/upload-multi",
     }[mode]
-    if mode == "recording":
+    # Multi-shot uploads are always background jobs; the other modes ask for one,
+    # so the analysis continues and can be found again after leaving the page.
+    if mode in ("recording", "single"):
         form_data["background"] = "true"
     response = requests.post(
         f"{API_URL}{endpoint}",
@@ -116,6 +118,13 @@ def upload_video(file, player_name, shooting_arm, session_id=None, session_name=
         data=form_data,
         timeout=3600,
     )
+    response.raise_for_status()
+    return response.json()
+
+
+def fetch_player_jobs(player_name):
+    """The player's analyses since the backend started, newest first."""
+    response = requests.get(f"{player_url(player_name)}/jobs", timeout=30)
     response.raise_for_status()
     return response.json()
 

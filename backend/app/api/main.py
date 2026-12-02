@@ -49,6 +49,7 @@ from backend.app.pipeline.video_input import (
 
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -259,14 +260,17 @@ async def upload_shot(
 
         upload_args = (str(temporary_path), player_name.strip(), shooting_arm, Path(file.filename).name, session_id)
         name = (session_name or "").strip() or None
-        if request.scope["route"].name == "upload_recording":
-            if background:
-                validate_session(player_name.strip(), session_id)
-                job_id = queue_analysis_job(
-                    upload_args, name, "recording", start_recording_job_thread,
-                )
-                job_started = True
-                return {"job_id": job_id}
+        recording = request.scope["route"].name == "upload_recording"
+        if background:
+            # Analyse in the background, so leaving the page does not lose the result.
+            validate_session(player_name.strip(), session_id)
+            job_id = queue_analysis_job(
+                upload_args, name, "recording" if recording else "single",
+                start_recording_job_thread if recording else start_single_job_thread,
+            )
+            job_started = True
+            return {"job_id": job_id}
+        if recording:
             return await run_in_threadpool(process_uploaded_video, *upload_args, name)
         return await run_in_threadpool(process_single_shot_video, *upload_args, session_name=name)
 
@@ -348,6 +352,7 @@ def queue_analysis_job(upload_args, session_name, mode, start):
             "total": 0,
             "player_name": player_name,
             "original_filename": filename,
+            "created_at": datetime.now(timezone.utc).isoformat(),
         }
     try:
         start(job_id, *upload_args, session_name)
@@ -361,6 +366,14 @@ def queue_analysis_job(upload_args, session_name, mode, start):
 def run_multi_shot_job(job_id, video_path, player_name,
                        shooting_arm, original_filename, session_id, session_name=None):
     run_analysis_job(process_multi_shot_video, job_id, video_path, player_name,
+                     shooting_arm, original_filename, session_id, session_name)
+
+
+def run_single_shot_job(job_id, video_path, player_name, shooting_arm, original_filename,
+                        session_id, session_name):
+    from backend.app.pipeline.video_pipeline import process_single_shot_video
+
+    run_analysis_job(process_single_shot_video, job_id, video_path, player_name,
                      shooting_arm, original_filename, session_id, session_name)
 
 
@@ -522,6 +535,24 @@ def start_job_thread(*args):
 
 def start_recording_job_thread(*args):
     threading.Thread(target=run_recording_job, args=args, daemon=True).start()
+
+
+def start_single_job_thread(*args):
+    threading.Thread(target=run_single_shot_job, args=args, daemon=True).start()
+
+
+@app.get("/api/players/{player_name}/jobs")
+def get_player_jobs(player_name: str):
+    """
+    The player's analyses since the server started, newest
+    first, so the app can find a running one after the
+    player leaves the upload page or refreshes.
+    """
+
+    player = player_name.strip()
+    with jobs_lock:
+        found = [dict(job) for job in jobs.values() if job["player_name"] == player]
+    return sorted(found, key=lambda job: job.get("created_at", ""), reverse=True)
 
 
 @app.get("/api/jobs/{job_id}")
