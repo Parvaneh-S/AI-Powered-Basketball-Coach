@@ -16,7 +16,7 @@ from backend.app.agent.coaching_narrative import (
 )
 from backend.app.agent.context import ADVANCE_REQUEST, NEXT_FOCUS, EvidenceContext, PHASES
 from backend.app.agent.diagnostics import CoachingTrace
-from backend.app.agent.evidence import MEASUREMENTS, comparable
+from backend.app.agent.evidence import MEASUREMENTS, comparable, measurement
 from backend.app.agent.knowledge import KNOWLEDGE, search_knowledge, supporting_context
 from backend.app.agent.memory import active_focus, read_memory, save_memory
 from backend.app.agent.provider import (
@@ -24,10 +24,33 @@ from backend.app.agent.provider import (
 )
 from backend.app.agent.player_input import player_update
 from backend.app.agent.response import CLARIFICATIONS, CoachAnswer, CoachingResponse, Decision, Observation, Practice
+from backend.app.agent.session_reference import player_session_numbers, session_from_question
 
 load_dotenv()
 
+OTHER_SHOT_TYPE = re.compile(
+    r"\b(?:3[- ]?pointers?|three[- ]?pointers?|threes|jump ?shots?|lay-?ups?|mid[- ]?range|dunks?|"
+    r"hook shots?|floaters?|corner threes?)\b", re.I,
+)
+TOTAL_COUNT = re.compile(
+    r"\b(?:how many|accuracy|percentage|make rate|shooting %)\b.*\b(?:in total|total|overall|altogether|so far|"
+    r"all (?:my|of my) (?:shots|sessions|practice))\b|\btotal (?:makes|shots|misses)\b", re.I,
+)
 MAX_TOOL_ROUNDS = 5
+
+
+def total_message(shots):
+    """All-time makes, misses and make rate from the player's saved shots."""
+    made = sum(shot.outcome == "made" for shot in shots)
+    missed = sum(shot.outcome == "missed" for shot in shots)
+    unknown = len(shots) - made - missed
+    if not made + missed:
+        return f"I have {len(shots)} saved shots, but none of their outcomes are known yet."
+    text = (f"Across all your sessions you made {made} of {made + missed} shots with a known outcome "
+            f"({100 * made / (made + missed):.1f}%), and missed {missed}.")
+    if unknown:
+        text += f" {unknown} more {'shot has' if unknown == 1 else 'shots have'} no made/missed label yet."
+    return text
 MAX_CALLS_PER_ROUND = 4
 LOGGER = logging.getLogger(__name__)
 
@@ -139,6 +162,34 @@ measurement, write no measured values or {{fact:index}} placeholders and leave f
 do ask, cite it with a facts reference and give its unit. If a repair says a fact placeholder
 or number cannot be verified, rewrite that sentence in words. Copy evidence and frame IDs exactly,
 including any trailing colon.
+
+Makes versus misses. When the question is why the player misses, what differs between makes and misses,
+whether a measurement is the reason, or whether they are improving, numbers are the point of the answer:
+- Give the one or two comparisons that lean most, in the order of the profile's largest_differences
+  (first = largest): the average on makes, the average on misses and how many makes and misses had that
+  measurement. Bring up the release elbow angle only when the player asks about the elbow or release. For improvement,
+  give the make count, attempts and make percentage of each compared session, and any average as a
+  {{fact:index}}. Judge "up" or "down" from the percentages, not the make counts.
+- Write every one of these numbers, counts included, as a {{fact:index}} that cites the profile or
+  progress field it comes from (for example features.<measurement>.mean_made, mean_missed, n_made and
+  n_missed); never type them as digits.
+- Say how sure it is. A likely pattern is a pattern; anything marked no clear difference "could still be
+  chance" until more labelled shots confirm it. Never call measurements identical, the same or very
+  consistent when their averages differ; say which way they lean.
+- The elbow angle at release is only accurate to about 25 degrees (you may write "about 25 degrees" for
+  this limit); a smaller elbow difference is within what the camera can measure, so do not build advice on it.
+- If you suggest practice, test the measurement that leans most, framed as an experiment.
+
+Name sessions "Session N" from session_numbers; never write a session id. An answer about a session
+starts with its makes, attempts and make percentage.
+
+If the player asks about someone else, say you only have this player's own recordings and offer to look
+at theirs; do not present this player's numbers as the answer. ShotCoach analyses free throws only: for
+other shot types, say so and offer help with their free throws. Never suggest app settings or features.
+
+A shot with form_measurement "not_measured" has no form angles: say so, explain form_measurement.reason
+(for example "the recording jumps during the shot: it was paused, cut or zoomed"), never another cause
+such as review status, and suggest recording continuously without pausing or zooming. Do not quote angles.
 
 Finish with a concrete next step the player can do on the next set and how to judge it, for example
 shooting a few from closer in, then from the usual spot, and comparing where the ball arrives.
@@ -300,12 +351,16 @@ def select_answer(client, settings, ctx, history, multimodal, trace):
         ctx.add_session_flight_observation()
 
     ledger = AuthorEvidence(ctx, history)
+    ledger.multimodal = multimodal
     packet = ledger.packet()
     anchor = ctx.anchor if not ctx.requested_pair or ctx.in_requested_pair(ctx.anchor) else None
     content = [text_part(json.dumps({
         "question": ctx.question, "conversation": history,
         "scope": {"selected_shot": anchor.shot_id if anchor else None,
                   "session_id": ctx.tools.session_id, "comparison": ctx.requested_pair},
+        # The player knows sessions by their own number (Session 1, 2, ...), not the database id.
+        "session_numbers": {str(session_id): number for number, session_id
+                            in player_session_numbers(ctx.tools.player, ctx.tools.shots).items()},
         "visual_mode": "images_allowed" if multimodal else "references_only",
         "player_context": ctx.prompt_memory(), "practice_constraints": ctx.practice_context,
         "measurement_guide": {key: [item["name"], item["unit"], item["phase"]] for key, item in MEASUREMENTS.items()},
@@ -623,6 +678,9 @@ def render_response(decision, ctx):
         result.session_summary = ctx.session
         if intent == "shot" and decision.knowledge_id != "individual":
             result.message = session_message(ctx.session, bool(pattern), bool(ctx.profile))
+            if getattr(ctx, "named_shot", None) is not None:
+                # A question about one shot ("angles in shot 2") starts with that shot's own values.
+                result.message = f"{named_shot_message(ctx.named_shot)} {result.message}"
         if not pattern and ctx.session["attempts"] > 1 and not ctx.requested_pair:
             repeated = next(((field, data) for field, data in ctx.session["measurements"].items()
                              if data["sample"] > 1 and data["min"] == data["max"]), None)
@@ -652,6 +710,34 @@ def render_response(decision, ctx):
     return result
 
 
+NAMED_SHOT_FIELDS = ("release_elbow_angle", "min_knee_angle", "max_elbow_angle", "shooting_motion_ms")
+
+
+def named_shot_message(shot):
+    """The stored values of one shot, or why it could not be measured. Never estimated."""
+
+    biomechanics = shot.analysis.get("biomechanics") or {}
+    outcome = shot.outcome if shot.outcome in ("made", "missed") else "outcome unknown"
+    heading = f"Shot {shot.shot_number} ({outcome}):"
+    if biomechanics.get("measurement_quality") == "not_measurable":
+        reason = biomechanics.get("measurement_note") or "part of the shot is missing from the video."
+        return f"{heading} its angles could not be measured. {reason}"
+    values, left_out = [], []
+    for field in NAMED_SHOT_FIELDS:
+        # Same reliability check as everywhere else: an impossible or unconfirmed value is left out.
+        value = measurement(shot, field)["value"]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            unit = " ms" if MEASUREMENTS[field]["unit"] == "ms" else "°"
+            values.append(f"{MEASUREMENTS[field]['name'].lower()} {value:.0f}{unit}")
+        elif isinstance(biomechanics.get(field), (int, float)):
+            left_out.append(MEASUREMENTS[field]["name"].lower())
+    if not values:
+        return f"{heading} no reliable angles were measured for this shot."
+    note = (f" The {' and '.join(left_out)} {'is' if len(left_out) == 1 else 'are'} left out because "
+            "the detected release or pose was not reliable on this shot." if left_out else "")
+    return f"{heading} {', '.join(values)}.{note}"
+
+
 def session_message(summary, pattern, profile_available):
     total = summary["attempts"]
     known = summary["made"] + summary["missed"]
@@ -660,7 +746,7 @@ def session_message(summary, pattern, profile_available):
     if not known:
         text = f"I detected {total} {'attempt' if total == 1 else 'attempts'}. The outcomes are unknown."
     else:
-        text = f"I recorded {summary['made']} makes out of {known} attempts with known outcomes ({summary['accuracy_pct']:g}%)."
+        text = f"I recorded {summary['made']} {'make' if summary['made'] == 1 else 'makes'} out of {known} attempts with known outcomes ({summary['accuracy_pct']:g}%)."
         if summary["unknown"]:
             text += f" The outcomes of {summary['unknown']} other attempts are unknown."
         if summary["manual_labels"] < known:
@@ -769,6 +855,10 @@ def coach(player_name, question, *, selected=None, comparison=(), history=(), mu
                    "I’ve noted the correction for this review.")
         return CoachingResponse(response_type="general", message=message)
     memory = {**memory, **updates}
+    if session_id is None and not selected and not comparison:
+        # "All practice": a question about "my last session" or "session 2"
+        # uses that session (the player's own numbering, not the database id).
+        session_id = session_from_question(question, player_session_numbers(player_name, shots or ()))
     ctx = EvidenceContext(player_name, question, selected, comparison, history, memory, session_id=session_id, shots=shots)
     trace = CoachingTrace()
     try:
@@ -823,11 +913,24 @@ def coach(player_name, question, *, selected=None, comparison=(), history=(), mu
             )
         rationale = ctx.priority()[2]
         trace.add("fallback", reason=trace.reason)
+    if not authored and ctx.intent != "pain" and OTHER_SHOT_TYPE.search(question):
+        # ShotCoach analyses free throws only; say so instead of generic practice text.
+        result = CoachingResponse(response_type="general", message=(
+            "I only have your free-throw recordings, so I can't review other kinds of shots. "
+            "Ask me about your free throws: your makes and misses, a session or a specific shot."))
+    elif not authored and ctx.intent != "pain" and ctx.tools.session_id is None and TOTAL_COUNT.search(question):
+        # "How many have I made in total?": answer from all saved shots instead of generic text.
+        result = CoachingResponse(response_type="general", message=total_message(ctx.tools.shots))
     if (ctx.resource_request and not ctx.resources and ctx.intent != "pain"
             and not ctx.denied_pair and not ctx.explicit_selection_unavailable):
         resource = {"video": "video", "article": "article", "any": "resource"}[ctx.resource_request]
         note = f"I couldn’t find a verified {resource} for this request in the coaching catalog."
         result.guidance_note = " ".join(filter(None, (result.guidance_note, note)))
+    if not authored and (trace.provider_failure or {}).get("http_status") == 429:
+        # Say why the answer is shorter, instead of silently showing the fallback.
+        note = ("The AI coach reached its usage limit, so this answer comes straight from your saved data. "
+                "Wait a minute and ask again for a full answer.")
+        result.guidance_note = " ".join(filter(None, (note, result.guidance_note)))
     result.provenance = {
         "source": trace.source,
         "wording": "model_authored" if authored else "server_rendered",

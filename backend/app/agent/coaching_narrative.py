@@ -9,6 +9,7 @@ from backend.app.agent.evidence import MEASUREMENTS, number
 from backend.app.agent.knowledge import KNOWLEDGE, supporting_context
 from backend.app.agent.response import CoachAnswer, CoachingResponse, Decision, Practice
 from backend.app.agent.resources import named_resources
+from backend.app.agent.session_reference import player_session_numbers
 
 PHASE_LABELS = {
     "knee_dip": "deepest knee bend", "knee_max": "straightest knee position",
@@ -92,6 +93,26 @@ MEDIA_RECOMMENDATION = re.compile(
     r"(?:video|tutorial|article|channel|YouTube|Vimeo|TikTok)\b|"
     r"\b(?:watch|read|check out|look up)\s+[\"“]", re.I,
 )
+# "a clear pattern", "clearly separates": overclaims unless the data shows a likely pattern.
+CLEAR_PATTERN_CLAIM = re.compile(
+    r"\b(?:clear|definite|definitive|proven|confirmed|strong|statistically (?:clear|significant))\s+"
+    r"(?:pattern|difference|trend|separation|link|habit)\b", re.I,
+)
+NEGATION = re.compile(r"\b(?:no|not|never|without|none|neither|nor|yet to|lacks?|cannot)\b|n['’]t\b", re.I)
+
+
+def unsupported_clear_pattern(text):
+    """The first non-negated 'clear pattern' style claim in the text, or None."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if (claim := CLEAR_PATTERN_CLAIM.search(sentence)) and not NEGATION.search(sentence):
+            return claim[0]
+    return None
+# Describing what pictures show; only allowed when images were actually sent.
+SEEN_IMAGE_CLAIM = re.compile(
+    r"\b(?:in|from|on)\s+(?:your|the|this|that)\s+(?:[a-z-]+\s+){0,2}(?:frames?|overlays?|stills?)\b|"
+    r"\b(?:the|your|this)\s+(?:video|clip|footage|frames?|overlays?)\s+(?:clearly\s+)?(?:shows?|showed|reveals?)\b|"
+    r"\blooking\s+(?:directly\s+)?at\s+(?:your|the)\s+(?:video|clip|frames?|footage)\b", re.I,
+)
 VISUAL_FINISH_CLAIM = re.compile(
     r"\b(?:follow[ -]through|post.release)\b[^.!?]*\b(?:shows?|see|visible)\b"
     r"[^.!?]*\b(?:arm|elbow)\b[^.!?]*\b(?:extend\w*|straighten\w*|locks? out)\b", re.I,
@@ -158,9 +179,48 @@ def parse_answer(raw, discarded):
     return answer
 
 
+RATE_WORDS = re.compile(r"\b(?:make rate|made|makes|accuracy|percentage|shooting)\b", re.I)
+RATE_UP = re.compile(r"\b(?:increase[sd]?|improv\w*|went up|rose|higher|better|climbed)\b", re.I)
+RATE_DOWN = re.compile(r"\b(?:decrease[sd]?|declin\w*|went down|dropped|fell|lower|worse)\b", re.I)
+
+
+def session_rates(ctx):
+    """Make rate of each of the player's sessions by their own number: {1: 0.38, 2: 0.24}."""
+    numbers = {session_id: number for number, session_id in
+               player_session_numbers(ctx.tools.player, ctx.tools.shots).items()}
+    counts = {}
+    for shot in ctx.tools.shots:
+        if shot.outcome in ("made", "missed") and shot.session_id in numbers:
+            made, known = counts.get(numbers[shot.session_id], (0, 0))
+            counts[numbers[shot.session_id]] = (made + (shot.outcome == "made"), known + 1)
+    return {number: made / known for number, (made, known) in counts.items() if known}
+
+
+def wrong_direction(sentence, rates):
+    """True when a sentence comparing two named sessions says the make rate went the wrong way."""
+    named = [int(value) for value in re.findall(r"\bsession\s*#?(\d+)\b", sentence, re.I)]
+    if len(set(named)) != 2 or not RATE_WORDS.search(sentence) or not all(number in rates for number in named):
+        return False
+    earlier, later = sorted(set(named))
+    change = rates[later] - rates[earlier]
+    says_up, says_down = bool(RATE_UP.search(sentence)), bool(RATE_DOWN.search(sentence))
+    return (says_up and not says_down and change < 0) or (says_down and not says_up and change > 0)
+
+
 def validate_text(text, field, ctx):
     """Return all independently actionable local errors and the unbound numeric text."""
     issues = []
+    rates = None
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if re.search(r"\bsession\s*#?\d+\b.*\bsession\s*#?\d+\b", sentence, re.I):
+            rates = session_rates(ctx) if rates is None else rates
+            if wrong_direction(sentence, rates):
+                issues.append(NarrativeValidationError(
+                    f"{field}: the make rate did not change in that direction between those sessions. "
+                    "Compare the make percentages, not the make counts.",
+                    allowed_values={"make rate by session": {f"Session {number}": round(100 * rate, 1)
+                                                             for number, rate in sorted(rates.items())}},
+                ))
     if not text.strip():
         issues.append(NarrativeValidationError(f"{field}: provide readable coaching text."))
     if re.search(r"[<>\x00-\x08\x0b-\x1f]|https?://|www\.|\[[^\]]*\]\(", text, re.I):
@@ -320,6 +380,11 @@ def longitudinal_kind(before, after):
         return "angle"
     if re.search(r"\d\s+(?:of|out of)\s*$|\b(?:in|across)\s*$", before):  # "3 of 10", "in 10 attempts"
         return "count"
+    # "you have made 17 shots", "you missed 38": a make or miss count, not the number of shots.
+    if re.search(r"\b(?:made|make|hit|sank|knocked down)\s+(?:a total of\s+)?$", before):
+        return "made"
+    if re.search(r"\bmissed\s+(?:a total of\s+)?$", before):
+        return "missed"
     if re.match(r"^\s*(?:of|out of|/)\s*\d|^\s*(?:recorded |labell?ed )?(?:makes?|made)\b", after):
         return "made"
     if re.match(r"^\s*(?:recorded |labell?ed )?(?:misses|missed)\b", after):
@@ -352,12 +417,35 @@ def longitudinal_source(value, sentence, ledger, before, after):
     return None
 
 
+NAMED_NUMBER = re.compile(r"\b(shot|attempt|clip|session)\s*#?\s*$", re.I)
+
+# Practice instructions: "take 10 free throws", "on your next 5 shots", "shoot another 3 reps".
+PRACTICE_BEFORE = re.compile(
+    r"\b(?:take|taking|shoot|shooting|try|trying|do|doing|attempt|repeat|rehearse|next|another)\s+"
+    r"(?:(?:another|the next|your next|a set of|sets? of|about|around|at least)\s+)?$", re.I,
+)
+PRACTICE_AFTER = re.compile(r"^\s*(?:more\s+)?(?:free[- ]throws?|shots?|reps?|repetitions?|attempts?|sets?)\b", re.I)
+
+# The elbow angle at release changes about 30° per frame, so it is only accurate to about this much.
+RELEASE_ELBOW_ACCURACY_DEG = 25
+ACCURACY_SENTENCE = re.compile(r"\belbow\b.*\b(?:accura\w*|measur\w*|camera|margin|uncertain\w*|within)\b|"
+                               r"\b(?:accura\w*|measur\w*|camera|margin|uncertain\w*|within)\b.*\belbow\b", re.I)
+
+
+def existing_names(ctx):
+    """Shot and session numbers the player can refer to: {"shot": {...}, "session": {...}}."""
+    shots = ctx.tools.session_shots or ctx.tools.recording_shots or ([ctx.anchor] if ctx.anchor else [])
+    return {"shot": {shot.shot_number for shot in shots},
+            "session": set(player_session_numbers(ctx.tools.player, ctx.tools.shots))}
+
+
 def verify_inline_numbers(text, field, ledger, frame_ids=()):
     """Resolve clear current-session counts/rates and selected-shot measurements by meaning and unit."""
     ctx = ledger.ctx
     session_key = f"session:{ctx.tools.session_id}"
     session = ledger.records.get(session_key)
     issues, evidence = [], set()
+    names = None
     for paragraph in text.split("\n\n"):
         in_current_scope = not OUTCOME_SCOPE.search(paragraph) and not re.search(
             r"\b(?:before|after)\s+(?:i|you|we)\b|\b(?:he|she|they)\s+(?:took|attempted|made|missed)\b",
@@ -368,6 +456,26 @@ def verify_inline_numbers(text, field, ledger, frame_ids=()):
                 token = match[0]
                 before, after = sentence[:match.start()].casefold(), sentence[match.end():].casefold()
                 value = float(token) if re.fullmatch(r"\d+(?:\.\d+)?", token) else None
+                # "shot 1", "session 2": a name, not a measurement. Accept it only if it exists.
+                if value is not None and value.is_integer() and (named := NAMED_NUMBER.search(before)):
+                    names = names or existing_names(ctx)
+                    kind = "session" if named[1].casefold() == "session" else "shot"
+                    if int(value) in names[kind]:
+                        continue
+                    if kind == "session":
+                        issues.append(NarrativeValidationError(
+                            f"{field}: session {token} is not one of the player's sessions. Use the player's "
+                            "session numbers from session_numbers, never a session id.",
+                            allowed_values={"session numbers": sorted(names["session"])},
+                        ))
+                        continue
+                # "Take 10 free throws": a practice instruction, not a claim about the player's data.
+                if value is not None and PRACTICE_BEFORE.search(before) and PRACTICE_AFTER.match(after):
+                    continue
+                # "about 25 degrees" as the known accuracy limit of the release elbow angle.
+                if (value == RELEASE_ELBOW_ACCURACY_DEG and re.match(r"^\s*(?:°|degrees?\b)", after)
+                        and ACCURACY_SENTENCE.search(sentence)):
+                    continue
                 expected, key, label = None, None, "scope, meaning, or unit is ambiguous"
                 if (session and in_current_scope and not ctx.requested_pair
                         and re.search(r"\b(?:you|your|recorded|session|accuracy)\b", sentence, re.I)):
@@ -401,9 +509,13 @@ def verify_inline_numbers(text, field, ledger, frame_ids=()):
                     if key is None and (average := scoped_average(before, after, ledger)):
                         key, expected, label = average
                 # Match a named metric and unit, never a coincidentally equal player value.
+                # A shot named in the question ("shot 1 of session 2") counts like a selected shot.
+                named_shot = getattr(ctx, "named_shot", None)
+                named_here = named_shot is not None and ctx.anchor == named_shot
                 if (key is None and ctx.anchor and not ctx.requested_pair and in_current_scope
-                        and (ctx.anchor == ctx.tools.selected or len(ctx.tools.shots) == 1)):
-                    single_shot = (not ctx.session or re.search(r"\b(?:this|the selected) shot\b", sentence, re.I))
+                        and (ctx.anchor == ctx.tools.selected or len(ctx.tools.shots) == 1 or named_here)):
+                    single_shot = (not ctx.session or named_here
+                                   or re.search(r"\b(?:this|the selected) shot\b", sentence, re.I))
                     group_claim = re.search(r"\b(?:average|mean|median|across|on (?:your )?(?:makes|misses)|"
                                             r"all (?:your )?(?:shots|attempts)|other attempt)\b", sentence, re.I)
                     if single_shot and not group_claim:
@@ -611,6 +723,19 @@ def canonical_ids(answer, ledger):
     answer.frame_ids = [fix(value) for value in answer.frame_ids]
     for ref in answer.facts:
         ref.evidence_id = fix(ref.evidence_id)
+        ref.field = canonical_fact_field(ref.field, ledger.facts.get(ref.evidence_id, {}))
+
+
+def canonical_fact_field(field, catalog):
+    """Restore a fact field a model shortened to its measurement name, when only one stored value matches.
+
+    Models often cite ``min_knee_angle`` for ``measurements.min_knee_angle.value``. The value still
+    comes from the stored evidence; an unknown or ambiguous name is left for validation to reject.
+    """
+    if not field or field in catalog:
+        return field
+    matches = [key for key in catalog if key.endswith(f".{field}.value") or key.endswith(f".{field}")]
+    return matches[0] if len(matches) == 1 else field
 
 
 def validate_answer(answer, ledger, discarded=None):
@@ -717,6 +842,19 @@ def validate_answer(answer, ledger, discarded=None):
         if not verified_movement(f"{part}_{direction}"):
             issues.append(NarrativeValidationError("visual: the stated movement needs corroborating phase images.",
                                                   evidence_ids=sorted(ledger.images_sent)))
+    # "A clear pattern" needs a likely pattern in the player's data; "no clear pattern" is fine.
+    likely = (ctx.profile or {}).get("likely_patterns") or (ctx.session or {}).get("likely_patterns")
+    if not likely and (claim := unsupported_clear_pattern(answer.message)):
+        issues.append(NarrativeValidationError(
+            f"message: '{claim}' is not supported; no measurement shows a likely pattern between "
+            "makes and misses. Say which way it leans and that it could still be chance.",
+        ))
+    # With images switched off, no frame was ever seen, so none can be described.
+    if not getattr(ledger, "multimodal", True) and (seen := SEEN_IMAGE_CLAIM.search(answer.message)):
+        issues.append(NarrativeValidationError(
+            f"visual: images are switched off, so do not describe what frames or the video show ('{seen[0]}'). "
+            "Describe the measurements instead.",
+        ))
     if (finish := VISUAL_FINISH_CLAIM.search(answer.message)) and (
         not verified_movement("arm_straightens") or re.search(r"\bforward\b", finish[0], re.I)
     ) and not re.search(r"\b(?:no clear|not|can't|cannot|unclear)\b", finish[0], re.I):
@@ -839,10 +977,57 @@ def validate_answer(answer, ledger, discarded=None):
     return values, option
 
 
+UNIT_FOLLOWS = re.compile(r"\s*(?:°|degrees?\b|ms\b|milliseconds?\b|%|percent\b)", re.I)
+
+
+def fact_unit(field, measurement=None):
+    """'°' for an angle field, ' ms' for a timing field, '%' for a rate, None for counts and others.
+
+    A progress record names its measurement once (measurement) and calls its averages "mean".
+    """
+    parts = set(field.split("."))
+    last = field.rsplit(".", 1)[-1]
+    # Shot counts and statistics belong to a measurement but have no unit.
+    if last.startswith("n_") or last in ("effect_size", "sample", "count", "sample_shots", "measurement_count"):
+        return None
+    if last == "accuracy_pct":
+        return "%"
+    if "angle_deg" in parts:
+        return "°"
+    if last in ("mean", "median") and measurement in MEASUREMENTS:
+        parts.add(measurement)
+    for metric, info in MEASUREMENTS.items():
+        if metric in parts and info["unit"] in ("degrees", "ms"):
+            return "°" if info["unit"] == "degrees" else " ms"
+    return None
+
+
+def format_fact(value, field, following, measurement=None):
+    """Show an angle in whole degrees and a timing in whole milliseconds, adding the unit if the text has none.
+
+    The stored value is unchanged; two decimals would suggest a precision 2D pose angles do not have.
+    A make rate keeps its one decimal and gets a % sign.
+    """
+    unit = fact_unit(field, measurement) if number(value) else None
+    if unit is None:
+        return f"{value:g}"
+    text = f"{value:g}" if unit == "%" else f"{round(value):.0f}"
+    return text if UNIT_FOLLOWS.match(following) else text + unit
+
+
 def render_answer(answer, ledger, values, option):
     ctx = ledger.ctx
+    # Each fact's field, and the measurement its record is about (a progress record names it once).
+    fields = [(ref.field, (ledger.records.get(ref.evidence_id) or {}).get("field")) for ref in answer.facts]
     def resolve(text):
-        return FACT_TOKEN.sub(lambda match: f"{values[int(match[1])]:g}", text) if text else None
+        if not text:
+            return None
+        def fill(match):
+            index = int(match[1])
+            field, measurement = fields[index] if index < len(fields) else ("", None)
+            return format_fact(values[index], field, text[match.end():],
+                               measurement if isinstance(measurement, str) else None)
+        return FACT_TOKEN.sub(fill, text)
 
     topic = answer.practice.topic if answer.practice else next(iter(answer.knowledge_ids), None)
     observations = [key for key in answer.evidence_ids if key in ctx.observations]

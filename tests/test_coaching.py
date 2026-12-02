@@ -527,6 +527,42 @@ def test_shared_age_and_sex_reach_the_coach(monkeypatch, profile):
         assert PROFILE_GUIDANCE not in request["instructions"]
 
 
+def test_short_fact_field_names_are_accepted_without_a_repair(monkeypatch):
+    from backend.app.agent.gemini_provider import GeminiProvider
+
+    monkeypatch.setenv("SHOTCOACH_PROVIDER", "gemini")
+    requests = []
+    # Gemini often cites "release_elbow_angle" for "measurements.release_elbow_angle.value".
+    reply = {"message": "Your release elbow angle was {{fact:0}} degrees.",
+             "evidence_ids": ["shot:fixture_shot_1"],
+             "facts": [{"evidence_id": "shot:fixture_shot_1", "field": "release_elbow_angle"}]}
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        part = {"text": json.dumps(reply)}
+        return httpx.Response(200, json={"candidates": [{"content": {"role": "model", "parts": [part]}}]})
+
+    with GeminiProvider("test-only", transport=httpx.MockTransport(respond)) as client:
+        result = coach("Fixture", "What was my release elbow angle?", shots=[synthetic_shot()],
+                       selected="fixture_shot_1", client=client, persist=False, multimodal=False,
+                       memory_state=("", empty_memory()))
+    assert result.provenance["source"] == "gemini_authored"
+    assert result.message == "Your release elbow angle was 120 degrees."
+    assert len(requests) == 1
+
+
+def test_unknown_fact_field_names_are_still_rejected():
+    from backend.app.agent.coaching_narrative import canonical_fact_field
+
+    catalog = {"measurements.min_knee_angle.value": 108, "measurements.tracking_coverage_pct.value": 56,
+               "ball_flight.tracking.tracking_coverage_pct": 56}
+    assert canonical_fact_field("min_knee_angle", catalog) == "measurements.min_knee_angle.value"
+    assert canonical_fact_field("measurements.min_knee_angle.value", catalog) == "measurements.min_knee_angle.value"
+    # Ambiguous or unknown names are left unchanged, so validation rejects them.
+    assert canonical_fact_field("tracking_coverage_pct", catalog) == "tracking_coverage_pct"
+    assert canonical_fact_field("knee_power", catalog) == "knee_power"
+
+
 def test_saved_follow_up_keeps_the_initial_request_compact():
     from backend.app.agent.evidence import RecordedShot
 

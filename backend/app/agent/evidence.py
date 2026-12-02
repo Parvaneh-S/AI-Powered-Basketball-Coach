@@ -4,7 +4,7 @@ import csv
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sqlalchemy import select
@@ -86,9 +86,14 @@ class RecordedShot:
     outcome_source: str
     analysis: dict
     row_id: int = 0
+    # Number within a session made of separate clips (one shot per video),
+    # in saved order; None keeps the number stored with the analysis.
+    position: int | None = None
 
     @property
     def shot_number(self):
+        if self.position is not None:
+            return self.position
         return self.analysis.get("shot_number", 1)
 
     @property
@@ -115,11 +120,57 @@ def load_shots(player):
             shots.append(RecordedShot(player, session_id, shot.shot_id, shot.video_id,
                          shot.outcome, shot.outcome_source,
                          analysis if isinstance(analysis, dict) else {}, shot.id))
-        return shots
+        return number_clip_sessions(shots)
+
+
+def number_clip_sessions(shots):
+    """
+    In a session where every video holds one shot (one-shot uploads or the
+    clips of a practice video), number the shots 1, 2, 3, ... in saved order,
+    the same order the session page lists them. Every clip is otherwise
+    stored as shot 1. Sessions from a full recording keep their numbers.
+    """
+
+    sessions = {}
+    for shot in shots:
+        sessions.setdefault(shot.session_id, []).append(shot)
+
+    positions = {}
+    for group in sessions.values():
+        videos = [shot.video_id for shot in group]
+        if len(group) > 1 and len(set(videos)) == len(videos):
+            for index, shot in enumerate(sorted(group, key=lambda item: item.row_id), start=1):
+                positions[shot.shot_id] = index
+
+    return [replace(shot, position=positions[shot.shot_id]) if shot.shot_id in positions else shot
+            for shot in shots]
 
 
 def number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+# Checked by eye on all 67 measured release frames (Esin and Jonny): every release elbow below 90° and every
+# release found by the pose alone (no ball evidence) was a wrong frame, too early or too late. A real release
+# has the arm extending. Free-throw knee dips were 98-138° for these players and 68° for a deep-dipping demo
+# player; the one 48° value was a pose error (feet at the edge of the picture), so below 60° is left out.
+MIN_RELEASE_ELBOW_DEG = 90
+MIN_KNEE_DIP_DEG = 60
+UNCONFIRMED_RELEASE = "pose_only_no_ball_evidence"
+
+
+def plausible_release(shot):
+    """False when the release frame is known to be unreliable, so release-based angles are left out."""
+    biomech = shot.analysis.get("biomechanics") or {}
+    value = biomech.get("release_elbow_angle")
+    method = (shot.analysis.get("shot_events") or {}).get("release_method")
+    return not (number(value) and value < MIN_RELEASE_ELBOW_DEG) and method != UNCONFIRMED_RELEASE
+
+
+def plausible_knee(shot):
+    """False when the deepest knee angle is impossible for a free throw (a pose error, e.g. feet cut off)."""
+    value = (shot.analysis.get("biomechanics") or {}).get("min_knee_angle")
+    return not (number(value) and value < MIN_KNEE_DIP_DEG)
 
 
 def measurement(shot, field):
@@ -147,11 +198,13 @@ def measurement(shot, field):
         coverage = biomech.get(joint + "_coverage_pct")
         release_value = biomech.get("release_elbow_angle")
         requires_release = field in ("release_elbow_angle", "elbow_extension_after_release")
-        has_release = number(release_value) and 0 <= release_value <= 180 and biomech.get("release_angle_valid") is not False
+        has_release = (number(release_value) and 0 <= release_value <= 180
+                       and biomech.get("release_angle_valid") is not False and plausible_release(shot))
         has_end = ordered_events and type(end) is int and release < end
         needs_end = joint == "elbow" and field != "release_elbow_angle"
         valid = ordered_events and number(coverage) and MIN_COVERAGE_PCT <= coverage <= 100 and 0 <= value <= 180
         valid = valid and (not requires_release or has_release) and (not needs_end or has_end)
+        valid = valid and (joint != "knee" or plausible_knee(shot))
         status = "valid" if valid else "unreliable"
         if field == "release_elbow_angle" and valid:
             sample = 1
@@ -246,6 +299,11 @@ def flight_geometry(shot, outcome, points):
     return geometry
 
 
+def not_measurable(shot):
+    """True when the shot's form angles could not be measured (the video jumps during the shot)."""
+    return (shot.analysis.get("biomechanics") or {}).get("measurement_quality") == "not_measurable"
+
+
 def shot_evidence(shot):
     tracking = shot.analysis.get("ball_tracking") or {}
     outcome = shot.analysis.get("shot_outcome") or {}
@@ -266,6 +324,10 @@ def shot_evidence(shot):
         "outcome_source": "player label" if shot.outcome_source == "manual" else
                           "unavailable" if shot.outcome not in ("made", "missed") else "experimental detector",
         "outcome_observation": outcome.get("observation"),
+        # A shot whose video jumps (recording paused, cut or zoomed) has no form angles; say why.
+        **({"form_measurement": {"status": "not_measured", "reason": shot.analysis["biomechanics"].get(
+            "measurement_note") or "Part of the shot is missing from the video."}}
+           if not_measurable(shot) else {}),
         "ball_flight": {
             "status": "available_2d" if number(tracked_frames) and tracked_frames > 0 else "unavailable",
             "tracking": {key: tracking[key] for key in

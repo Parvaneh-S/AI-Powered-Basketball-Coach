@@ -89,6 +89,22 @@ def fetch_memory(player):
 
 # ---------------------------------------------------------------- page
 
+def open_practice_dialog():
+    """Show the practice plan in a pop-up over the chat; the panel at the top is above the answer, out of view."""
+    st.session_state[PANELS["practice"]] = False  # never draw the plan twice in one run
+    st.session_state["practice_dialog"] = True
+
+
+def close_practice_dialog():
+    st.session_state["practice_dialog"] = False
+
+
+# The pop-up stays open while the player uses it (saving a report, an error message) until they close it.
+@st.dialog("My Practice Plan", width="large", icon=":material/assignment:", on_dismiss=close_practice_dialog)
+def practice_dialog(player, memory, error):
+    render_practice(player, memory, error)
+
+
 def render_coach_page(player, sessions, requested_session):
     legacy_view = st.query_params.get("tab")
     if legacy_view:
@@ -124,6 +140,8 @@ def render_coach_page(player, sessions, requested_session):
     st.session_state.coach_attempt = attempt["shot_id"] if attempt else None
 
     render_secondary(player, sessions, recordings, memory, memory_error)
+    if st.session_state.get("practice_dialog"):
+        practice_dialog(player, memory or {}, memory_error)
     typed = st.chat_input("Ask your coach anything…", max_chars=2000, submit_mode="disable", key="coach_composer")
     with st.container(key="coach_conversation"):
         render_conversation(player, recordings, selected, session_id, label, typed)
@@ -279,8 +297,7 @@ def render_message(message, player, index):
         st.caption("ShotCoach")
         render_response(message["coaching"], player, API_URL, f"coach_message_{index}",
                         practice_link=lambda: st.button("Open My Practice Plan", icon=":material/assignment:",
-                                                        key=f"view_practice_{index}", on_click=open_panel,
-                                                        args=("practice",)))
+                                                        key=f"view_practice_{index}", on_click=open_practice_dialog))
 
 
 def ask(player, question, pair, selected, session_id, context_label):
