@@ -104,6 +104,7 @@ def render_progress(progress):
     sessions = progress.get("kind") == "sessions"
     field = progress.get("field")
     unit = " ms" if field == "shooting_motion_ms" else "°"
+    unit_name = "ms" if field == "shooting_motion_ms" else "degrees"
     for column, title, side in ((left, "Earlier session" if sessions else "Before the focus", "before"),
                                  (right, "Later session" if sessions else "New shots", "after")):
         sample = progress[side]
@@ -113,27 +114,31 @@ def render_progress(progress):
             st.markdown(f"**{heading or title}**")
             if heading:
                 st.caption(title)
-            if "manual_made" in sample:
-                if sample["manual_labels"]:
-                    st.write(f"{sample['manual_made']} made of {sample['manual_labels']} player-confirmed outcomes "
-                             f"({sample['manual_made'] / sample['manual_labels']:.0%})")
-                else:
-                    st.caption("No player-confirmed outcomes")
-                estimates = sample["made"] + sample["missed"] - sample["manual_labels"]
-                st.caption(f"{estimates} estimated · {sample['unknown']} unknown")
+            # All made/missed labels first, the same count the coach's answer uses; the player's own labels
+            # (which the accuracy judgement relies on) underneath, so the two never look contradictory.
+            known = sample["made"] + sample["missed"]
+            if known:
+                st.write(f"{sample['made']} made of {known} labelled shots ({sample['made'] / known:.1%})")
             else:
-                st.write(f"{sample['made']} makes / {sample['made'] + sample['missed']} labelled shots")
+                st.caption("No made/missed labels yet")
+            if "manual_made" in sample:
+                own = (f"Your own labels: {sample['manual_made']} made of {sample['manual_labels']} "
+                       f"({sample['manual_made'] / sample['manual_labels']:.0%})"
+                       if sample["manual_labels"] else "No labels of your own yet")
+                st.caption(f"{own} · {known - sample['manual_labels']} by the detector · {sample['unknown']} unknown")
+            else:
                 st.caption(f"{sample['manual_labels']} player labels · {sample['unknown']} unknown outcomes")
             if field and sample.get("mean") is not None:
-                st.write(f"{sample['mean']:g}{unit} average")
+                st.write(f"{amount(sample['mean'], unit_name)}{unit} average")
                 if sample.get("spread") is not None:
-                    st.caption(f"{sample['spread']:g}{unit} spread · {sample['measurement_count']} measured attempts")
+                    st.caption(f"{amount(sample['spread'], unit_name)}{unit} spread · "
+                               f"{sample['measurement_count']} measured attempts")
                 else:
                     st.caption(f"{sample['measurement_count']} measured attempts")
     assessment = progress.get("assessment") or {}
     if assessment.get("phase"):
         st.caption(f"{field.replace('_', ' ').capitalize()} · {assessment['phase']}" if field else assessment["phase"])
-    for measure, label in (("accuracy", "Player-confirmed accuracy"), ("consistency", "Movement repeatability")):
+    for measure, label in (("accuracy", "Accuracy on your own labels"), ("consistency", "Movement repeatability")):
         direction = {"higher": "Higher", "lower": "Lower", "similar": "Similar", "mixed": "Mixed",
                      "insufficient": "Insufficient evidence", "camera_changed": "Camera changed"}.get(assessment.get(measure))
         if direction:
