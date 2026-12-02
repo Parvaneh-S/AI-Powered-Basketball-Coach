@@ -660,6 +660,44 @@ def test_bold_marks_inside_key_takeaway_are_removed():
     assert result.key_takeaway == TAKEAWAY
 
 
+ARM_TAKEAWAY = "Finish with your shooting arm reaching high toward the basket. Hold it there until the ball lands."
+
+
+def test_takeaway_movement_is_drawn_on_a_frame_of_the_player(monkeypatch):
+    from backend.app.agent import coaching_narrative
+
+    drawn = []
+    monkeypatch.setattr(coaching_narrative, "takeaway_visual",
+                        lambda ctx, movement: drawn.append(movement) or {"movement": movement})
+    result, client = ask("Why did I miss?", [{
+        "message": "The evidence does not establish a specific personal cause.",
+        "key_takeaway": ARM_TAKEAWAY, "takeaway_movement": "arm_extend_up"}])
+    assert len(client.calls) == 1 and drawn == ["arm_extend_up"]
+    assert result.takeaway_visual == {"movement": "arm_extend_up"}
+
+
+def test_takeaway_movement_that_is_not_in_the_takeaway_is_dropped(monkeypatch):
+    from backend.app.agent import coaching_narrative
+
+    monkeypatch.setattr(coaching_narrative, "takeaway_visual", lambda ctx, movement: {"movement": movement})
+    result, client = ask("Why did I miss?", [{
+        "message": "The evidence does not establish a specific personal cause.",
+        "key_takeaway": ARM_TAKEAWAY, "takeaway_movement": "knee_bend_deeper"}])
+    assert len(client.calls) == 1 and result.key_takeaway == ARM_TAKEAWAY
+    assert result.takeaway_visual is None
+    assert "takeaway_movement" in [item["field"] for item in result.provenance["discarded_components"]]
+
+
+def test_no_movement_without_a_takeaway(monkeypatch):
+    from backend.app.agent import coaching_narrative
+
+    monkeypatch.setattr(coaching_narrative, "takeaway_visual", lambda ctx, movement: {"movement": movement})
+    result, _ = ask("Why did I miss?", [{
+        "message": "The evidence does not establish a specific personal cause.",
+        "takeaway_movement": "arm_extend_up"}])
+    assert result.key_takeaway is None and result.takeaway_visual is None
+
+
 def few_makes_player(monkeypatch, *, short_misses=16, long_misses=3):
     """Jonny's situation: 2 measured makes, many misses, most of them landing before the rim centre."""
     from backend.app.agent import context as context_module
@@ -718,3 +756,16 @@ def test_an_even_split_of_misses_is_not_reported_as_a_tendency(monkeypatch):
 def test_missing_shots_is_not_a_recording_question(question, topic):
     from backend.app.agent.knowledge import search_knowledge
     assert search_knowledge(question)[0] == topic
+
+
+def test_a_failing_takeaway_picture_never_costs_the_answer(monkeypatch):
+    from backend.app.agent import coaching_narrative
+
+    def broken(ctx, movement):
+        raise RuntimeError("unreadable frame")
+    monkeypatch.setattr(coaching_narrative, "takeaway_visual", broken)
+    result, _ = ask("Why did I miss?", [{
+        "message": "The evidence does not establish a specific personal cause.",
+        "key_takeaway": ARM_TAKEAWAY, "takeaway_movement": "arm_extend_up"}])
+    assert result.provenance["source"] == "openai_authored"
+    assert result.key_takeaway == ARM_TAKEAWAY and result.takeaway_visual is None

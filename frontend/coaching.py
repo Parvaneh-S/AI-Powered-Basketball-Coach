@@ -1,5 +1,7 @@
 """Render coaching responses and player-entered practice context."""
 
+import base64
+import math
 from html import escape
 from urllib.parse import urlencode
 
@@ -59,6 +61,75 @@ def frame_image(api_url, player, shot_id, reference_id):
         return cached_frame(api_url, player, shot_id, reference_id)
     except requests.RequestException:
         return None
+
+
+CUE_WIDTH = 240  # px; fixed so the arrow's path can be given in pixels
+CUE_SECONDS = 2.2  # one loop of the arrow animation
+CUE_DOT_SPACING = 9  # px between trail dots
+
+
+def along(points, count):
+    """count points spaced evenly along the polyline."""
+    lengths = [math.dist(a, b) for a, b in zip(points, points[1:])]
+    total = sum(lengths) or 1
+    spaced = []
+    for step in range(count):
+        target, index = total * step / (count - 1), 0
+        while index < len(lengths) - 1 and target > lengths[index]:
+            target -= lengths[index]
+            index += 1
+        share = target / lengths[index] if lengths[index] else 0
+        (x1, y1), (x2, y2) = points[index], points[index + 1]
+        spaced.append((x1 + (x2 - x1) * share, y1 + (y2 - y1) * share))
+    return spaced
+
+
+def cue_html(visual, image):
+    """The player's frame, zoomed to the player, with the takeaway's movement as an animated arrow.
+
+    Plain HTML and CSS only (st.html removes SVG): a trail of dots lights up behind an arrowhead
+    that travels along the movement's path. The keyframes live in shotcoach.css.
+    """
+    width, height = visual["image_size"]
+    crop_x, crop_y, crop_w, crop_h = visual.get("crop") or (0, 0, 1, 1)
+    scale = CUE_WIDTH / (crop_w * width)
+    box_height = crop_h * height * scale
+    points = [((x - crop_x) * width * scale, (y - crop_y) * height * scale) for x, y in visual["path"]]
+    route = "M " + " L ".join(f"{x:.1f} {y:.1f}" for x, y in points)
+    dot, head = 7, 22
+    travel = CUE_SECONDS * 0.6  # the head reaches the end at 60% of the loop
+    length = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+    count = min(max(round(length / CUE_DOT_SPACING) + 1, 3), 24)
+    trail = "".join(
+        f'<span class="sc-cue-dot" style="left:{x - dot / 2:.1f}px;top:{y - dot / 2:.1f}px;'
+        f'width:{dot}px;height:{dot}px;animation-delay:{travel * step / (count - 1):.2f}s"></span>'
+        for step, (x, y) in enumerate(along(points, count)))
+    source = "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")
+    label = escape(visual.get("label", ""), quote=True)
+    return (
+        f'<div class="sc-cue" role="img" aria-label="{label}" '
+        f'style="width:{CUE_WIDTH}px;height:{box_height:.0f}px">'
+        f'<img src="{source}" alt="" style="width:{width * scale:.1f}px;'
+        f'left:{-crop_x * width * scale:.1f}px;top:{-crop_y * height * scale:.1f}px">'
+        f"{trail}"
+        f'<span class="sc-cue-head" style="width:{head}px;height:{head}px;'
+        f"offset-path:path('{route}')\"></span>"
+        "</div>"
+    )
+
+
+def render_cue(api_url, player, visual):
+    """Show the takeaway's movement on one of the player's own frames, when the frame loads."""
+    image = frame_image(api_url, player, visual["shot_id"], visual["reference_id"])
+    if image is None or len(visual.get("path") or []) < 2:
+        return
+    st.html(cue_html(visual, image))
+    outcome = visual.get("outcome")
+    where = [f"Shot {visual.get('shot_number', 1)}" + (f" ({outcome})" if outcome in ("made", "missed") else "")]
+    if visual.get("session_id") is not None:
+        where.append(session_label(visual["session_id"]))
+    where.append(PHASE_LABELS.get(visual.get("phase"), visual.get("phase", "")))
+    st.caption(visual["label"] + "  \n" + " · ".join(where))
 
 
 def render_frame(api_url, player, ref, key, multiple_videos):
@@ -259,6 +330,8 @@ def render_response(result, player, api_url, key, practice_link=None):
         with st.container(border=True, key=f"{key}_takeaway"):
             st.caption(":material/lightbulb: In short")
             st.markdown(f"**{takeaway}**")
+            if visual := result.get("takeaway_visual"):
+                render_cue(api_url, player, visual)
     resource = result.get("instructional_resource")
     resources = {}
     for item in [resource, *result.get("additional_resources", [])]:

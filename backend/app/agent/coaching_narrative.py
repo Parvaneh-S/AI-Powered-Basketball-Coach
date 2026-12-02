@@ -1,15 +1,19 @@
 """Ground the practice plan and verify optional model-authored coaching language."""
 
 import json
+import logging
 import re
 
 from pydantic import ValidationError
 
 from backend.app.agent.evidence import MEASUREMENTS, number
 from backend.app.agent.knowledge import KNOWLEDGE, supporting_context
+from backend.app.agent.movement_cues import matches_takeaway, takeaway_visual
 from backend.app.agent.response import CoachAnswer, CoachingResponse, Decision, Practice
 from backend.app.agent.resources import named_resources
 from backend.app.agent.session_reference import player_session_numbers
+
+LOGGER = logging.getLogger(__name__)
 
 PHASE_LABELS = {
     "knee_dip": "deepest knee bend", "knee_max": "straightest knee position",
@@ -808,6 +812,9 @@ def validate_answer(answer, ledger, discarded=None, *, final=False):
             missing_takeaway = takeaway_issues
     else:
         issues.extend(takeaway_issues)
+    if answer.takeaway_movement and not matches_takeaway(answer.takeaway_movement, answer.key_takeaway):
+        discard("takeaway_movement", "The movement must be the one the key takeaway describes")
+        answer.takeaway_movement = None
     if answer.instructional_resource_id and answer.instructional_resource_id not in ledger.resource_ids:
         discard("instructional_resource_id", "Resource was not offered by the reviewed catalog")
         answer.instructional_resource_id = None
@@ -1101,6 +1108,11 @@ def render_answer(answer, ledger, values, option):
     result = CoachingResponse(response_type=intent, message=resolve(answer.message), session_summary=ctx.session,
         show_details=ctx.memory.get("preferences", {}).get("explanation_style") == "detailed",
         key_takeaway=answer.key_takeaway)
+    if answer.key_takeaway and answer.takeaway_movement:
+        try:
+            result.takeaway_visual = takeaway_visual(ctx, answer.takeaway_movement)
+        except Exception:  # noqa: BLE001 - the picture is optional; never lose the answer over it
+            LOGGER.warning("Takeaway visual could not be drawn", exc_info=True)
     result.video_references = [ctx.frames[key].public() | {
         "outcome": ctx.tools.resolve(ctx.frames[key].shot_id).outcome,
         "outcome_source": ctx.tools.resolve(ctx.frames[key].shot_id).outcome_source,
