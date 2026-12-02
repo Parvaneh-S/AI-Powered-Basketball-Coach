@@ -28,6 +28,10 @@ from backend.app.agent.session_reference import player_session_numbers, session_
 
 load_dotenv()
 
+OTHER_SHOT_TYPE = re.compile(
+    r"\b(?:3[- ]?pointers?|three[- ]?pointers?|threes|jump ?shots?|lay-?ups?|mid[- ]?range|dunks?|"
+    r"hook shots?|floaters?|corner threes?)\b", re.I,
+)
 MAX_TOOL_ROUNDS = 5
 MAX_CALLS_PER_ROUND = 4
 LOGGER = logging.getLogger(__name__)
@@ -161,7 +165,8 @@ Name sessions "Session N" from session_numbers; never write a session id. An ans
 starts with its makes, attempts and make percentage.
 
 If the player asks about someone else, say you only have this player's own recordings and offer to look
-at theirs; do not present this player's numbers as the answer.
+at theirs; do not present this player's numbers as the answer. ShotCoach analyses free throws only: for
+other shot types, say so and offer help with their free throws. Never suggest app settings or features.
 
 A shot with form_measurement "not_measured" has no form angles: say so, give its reason in plain words
 and suggest recording continuously next time. Do not quote angles for it.
@@ -872,6 +877,11 @@ def coach(player_name, question, *, selected=None, comparison=(), history=(), mu
             )
         rationale = ctx.priority()[2]
         trace.add("fallback", reason=trace.reason)
+    if not authored and ctx.intent != "pain" and OTHER_SHOT_TYPE.search(question):
+        # ShotCoach analyses free throws only; say so instead of generic practice text.
+        result = CoachingResponse(response_type="general", message=(
+            "I only have your free-throw recordings, so I can't review other kinds of shots. "
+            "Ask me about your free throws: your makes and misses, a session or a specific shot."))
     if (ctx.resource_request and not ctx.resources and ctx.intent != "pain"
             and not ctx.denied_pair and not ctx.explicit_selection_unavailable):
         resource = {"video": "video", "article": "article", "any": "resource"}[ctx.resource_request]

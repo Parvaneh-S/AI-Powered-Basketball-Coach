@@ -965,42 +965,54 @@ def validate_answer(answer, ledger, discarded=None):
 UNIT_FOLLOWS = re.compile(r"\s*(?:°|degrees?\b|ms\b|milliseconds?\b|%|percent\b)", re.I)
 
 
-def fact_unit(field):
-    """'°' for an angle field, 'ms' for a timing field, None for counts, rates and others."""
+def fact_unit(field, measurement=None):
+    """'°' for an angle field, ' ms' for a timing field, '%' for a rate, None for counts and others.
+
+    A progress record names its measurement once (measurement) and calls its averages "mean".
+    """
     parts = set(field.split("."))
     last = field.rsplit(".", 1)[-1]
     # Shot counts and statistics belong to a measurement but have no unit.
     if last.startswith("n_") or last in ("effect_size", "sample", "count", "sample_shots", "measurement_count"):
         return None
+    if last == "accuracy_pct":
+        return "%"
     if "angle_deg" in parts:
         return "°"
+    if last in ("mean", "median") and measurement in MEASUREMENTS:
+        parts.add(measurement)
     for metric, info in MEASUREMENTS.items():
         if metric in parts and info["unit"] in ("degrees", "ms"):
             return "°" if info["unit"] == "degrees" else " ms"
     return None
 
 
-def format_fact(value, field, following):
+def format_fact(value, field, following, measurement=None):
     """Show an angle in whole degrees and a timing in whole milliseconds, adding the unit if the text has none.
 
     The stored value is unchanged; two decimals would suggest a precision 2D pose angles do not have.
+    A make rate keeps its one decimal and gets a % sign.
     """
-    unit = fact_unit(field) if number(value) else None
+    unit = fact_unit(field, measurement) if number(value) else None
     if unit is None:
         return f"{value:g}"
-    text = f"{round(value):.0f}"
+    text = f"{value:g}" if unit == "%" else f"{round(value):.0f}"
     return text if UNIT_FOLLOWS.match(following) else text + unit
 
 
 def render_answer(answer, ledger, values, option):
     ctx = ledger.ctx
-    fields = [ref.field for ref in answer.facts]
+    # Each fact's field, and the measurement its record is about (a progress record names it once).
+    fields = [(ref.field, (ledger.records.get(ref.evidence_id) or {}).get("field")) for ref in answer.facts]
     def resolve(text):
         if not text:
             return None
-        return FACT_TOKEN.sub(lambda match: format_fact(
-            values[int(match[1])], fields[int(match[1])] if int(match[1]) < len(fields) else "",
-            text[match.end():]), text)
+        def fill(match):
+            index = int(match[1])
+            field, measurement = fields[index] if index < len(fields) else ("", None)
+            return format_fact(values[index], field, text[match.end():],
+                               measurement if isinstance(measurement, str) else None)
+        return FACT_TOKEN.sub(fill, text)
 
     topic = answer.practice.topic if answer.practice else next(iter(answer.knowledge_ids), None)
     observations = [key for key in answer.evidence_ids if key in ctx.observations]

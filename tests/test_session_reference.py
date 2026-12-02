@@ -220,3 +220,20 @@ def test_clear_pattern_claims_need_a_likely_pattern():
     for fine in ("Neither measurement shows a clear pattern yet.", "There is no clear difference.",
                  "Your release elbow doesn't show a clear pattern.", "This could still be chance."):
         assert unsupported_clear_pattern(fine) is None, fine
+
+
+def test_progress_averages_and_rates_get_units():
+    from backend.app.agent.coaching_narrative import format_fact
+
+    # A progress record names its measurement once; its averages are just "mean".
+    assert format_fact(62.02, "after.mean", " in Session 3", "knee_angle_range") == "62°"
+    assert format_fact(33.3, "after.accuracy_pct", " make rate") == "33.3%"
+    assert format_fact(33.3, "after.accuracy_pct", "% make rate") == "33.3"
+    assert format_fact(7, "after.made", " of 21") == "7"
+
+
+def test_other_shot_types_get_a_clear_local_answer():
+    result = ask("How did my 3-pointers go?")
+
+    assert result.message.startswith("I only have your free-throw recordings")
+    assert result.practice is None
