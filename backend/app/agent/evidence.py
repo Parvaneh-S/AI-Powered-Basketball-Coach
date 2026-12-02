@@ -192,7 +192,9 @@ def measurement(shot, field):
             if not number(sample) or sample < 1:
                 status = "unreliable"
     elif field == "shooting_motion_ms":
-        status = "valid" if quality == "pass" and value > 0 and ordered_events else "unreliable"
+        # Start-to-release time ends at the release frame, so a wrong release frame makes it wrong too.
+        status = ("valid" if quality == "pass" and value > 0 and ordered_events and plausible_release(shot)
+                  else "unreliable")
     else:
         joint = "knee" if "knee" in field else "elbow"
         coverage = biomech.get(joint + "_coverage_pct")

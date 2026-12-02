@@ -283,6 +283,7 @@ def test_angles_from_an_unreliable_release_or_pose_are_left_out():
     folded = with_values(release_elbow_angle=36)
     assert measurement(folded, "release_elbow_angle")["status"] == "unreliable"
     assert measurement(folded, "elbow_extension_after_release")["status"] == "unreliable"
+    assert measurement(folded, "shooting_motion_ms")["status"] == "unreliable"
     assert measurement(folded, "min_knee_angle")["status"] == "valid"  # the rest of the shot stays
 
     # A release found by the pose alone was wrong on every checked shot, even with a believable angle.
