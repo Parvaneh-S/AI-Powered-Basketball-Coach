@@ -141,6 +141,27 @@ do ask, cite it with a facts reference and give its unit. If a repair says a fac
 or number cannot be verified, rewrite that sentence in words. Copy evidence and frame IDs exactly,
 including any trailing colon.
 
+Makes versus misses. When the question is why the player misses, what differs between makes and misses,
+whether a measurement is the reason, or whether they are improving, numbers are the point of the answer:
+- Give the one or two comparisons with the largest effect from the make-versus-miss profile: the average
+  on makes, the average on misses and how many makes and misses had that measurement. For improvement,
+  give the make count, attempts and make percentage of each compared session, and any average as a
+  {{fact:index}}. Judge "up" or "down" from the percentages, not the make counts.
+- Write every one of these numbers, counts included, as a {{fact:index}} that cites the profile or
+  progress field it comes from (for example features.<measurement>.mean_made, mean_missed, n_made and
+  n_missed); never type them as digits.
+- Say how sure it is. A likely pattern is a pattern; anything marked no clear difference "could still be
+  chance" until more labelled shots confirm it. Never call measurements identical, the same or very
+  consistent when their averages differ; say which way they lean.
+- The elbow angle at release is only accurate to about 25 degrees (you may write "about 25 degrees" for
+  this limit); a smaller elbow difference is within what the camera can measure, so do not build advice on it.
+- If you suggest practice, test the measurement that leans most, framed as an experiment.
+
+Name sessions "Session N" from session_numbers; never write a session id.
+
+A shot with form_measurement "not_measured" has no form angles: say so, give its reason in plain words
+and suggest recording continuously next time. Do not quote angles for it.
+
 Finish with a concrete next step the player can do on the next set and how to judge it, for example
 shooting a few from closer in, then from the usual spot, and comparing where the ball arrives.
 """
@@ -296,6 +317,9 @@ def select_answer(client, settings, ctx, history, multimodal, trace):
         "question": ctx.question, "conversation": history,
         "scope": {"selected_shot": anchor.shot_id if anchor else None,
                   "session_id": ctx.tools.session_id, "comparison": ctx.requested_pair},
+        # The player knows sessions by their own number (Session 1, 2, ...), not the database id.
+        "session_numbers": {str(session_id): number for number, session_id
+                            in player_session_numbers(ctx.tools.player, ctx.tools.shots).items()},
         "visual_mode": "images_allowed" if multimodal else "references_only",
         "player_context": ctx.prompt_memory(), "practice_constraints": ctx.practice_context,
         "measurement_guide": {key: [item["name"], item["unit"], item["phase"]] for key, item in MEASUREMENTS.items()},

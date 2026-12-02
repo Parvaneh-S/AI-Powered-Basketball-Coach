@@ -147,3 +147,49 @@ def test_angles_and_timings_are_shown_rounded_with_a_unit():
     # Counts and rates are shown as stored.
     assert format_fact(7, "made", " of 21") == "7"
     assert format_fact(33.3, "accuracy_pct", "%") == "33.3"
+
+
+def test_shot_counts_of_a_measurement_have_no_unit():
+    from backend.app.agent.coaching_narrative import format_fact
+
+    assert format_fact(16, "features.knee_angle_range.n_made", " makes") == "16"
+    assert format_fact(30, "features.shooting_motion_ms.n_missed", " misses") == "30"
+    assert format_fact(71.2, "features.knee_angle_range.mean_made", " on makes") == "71°"
+
+
+def test_elbow_accuracy_limit_may_be_stated(monkeypatch):
+    question = "What were my angles in shot 1 of session 2?"
+    message = ("On shot 1 of session 2, your release elbow angle was 120°. The elbow angle at release is only "
+               "accurate to about 25 degrees with one camera.")
+    assert gemini_answer(monkeypatch, question, message).provenance["source"] == "gemini_authored"
+
+    # Any other unexplained 25 is still checked.
+    assert gemini_answer(monkeypatch, question,
+                         "On shot 1 of session 2, you rose for 25 degrees.").provenance["source"] == "fallback"
+
+
+def test_make_rate_direction_between_sessions_is_checked():
+    from backend.app.agent.coaching_narrative import wrong_direction
+
+    rates = {1: 5 / 13, 2: 5 / 21, 3: 7 / 21}  # 38%, 24%, 33%
+    # More makes (7 vs 5) but a lower rate (33% vs 38%): "increase" is wrong.
+    assert wrong_direction("You went from 5 of 13 in Session 1 to 7 of 21 in Session 3, "
+                           "a slight increase in your make rate.", rates)
+    assert not wrong_direction("Your make rate went down from Session 1 to Session 3.", rates)
+    assert not wrong_direction("Your make rate went up from Session 2 to Session 3.", rates)
+    assert wrong_direction("Your accuracy dropped from Session 2 to Session 3.", rates)
+    # Sentences about one session or without a rate word are not judged.
+    assert not wrong_direction("Session 3 felt better than Session 1.", rates)
+    assert not wrong_direction("Your make rate went up in Session 3.", rates)
+
+
+def test_a_not_measured_shot_says_why_in_its_evidence():
+    from backend.app.agent.evidence import shot_evidence
+
+    shots = two_sessions()
+    not_measured = next(shot for shot in shots if shot.shot_id == "fixture_shot_5")
+    evidence = shot_evidence(not_measured)
+
+    assert evidence["form_measurement"]["status"] == "not_measured"
+    assert "jumps at frame 32" in evidence["form_measurement"]["reason"]
+    assert "form_measurement" not in shot_evidence(shots[0])

@@ -159,9 +159,48 @@ def parse_answer(raw, discarded):
     return answer
 
 
+RATE_WORDS = re.compile(r"\b(?:make rate|made|makes|accuracy|percentage|shooting)\b", re.I)
+RATE_UP = re.compile(r"\b(?:increase[sd]?|improv\w*|went up|rose|higher|better|climbed)\b", re.I)
+RATE_DOWN = re.compile(r"\b(?:decrease[sd]?|declin\w*|went down|dropped|fell|lower|worse)\b", re.I)
+
+
+def session_rates(ctx):
+    """Make rate of each of the player's sessions by their own number: {1: 0.38, 2: 0.24}."""
+    numbers = {session_id: number for number, session_id in
+               player_session_numbers(ctx.tools.player, ctx.tools.shots).items()}
+    counts = {}
+    for shot in ctx.tools.shots:
+        if shot.outcome in ("made", "missed") and shot.session_id in numbers:
+            made, known = counts.get(numbers[shot.session_id], (0, 0))
+            counts[numbers[shot.session_id]] = (made + (shot.outcome == "made"), known + 1)
+    return {number: made / known for number, (made, known) in counts.items() if known}
+
+
+def wrong_direction(sentence, rates):
+    """True when a sentence comparing two named sessions says the make rate went the wrong way."""
+    named = [int(value) for value in re.findall(r"\bsession\s*#?(\d+)\b", sentence, re.I)]
+    if len(set(named)) != 2 or not RATE_WORDS.search(sentence) or not all(number in rates for number in named):
+        return False
+    earlier, later = sorted(set(named))
+    change = rates[later] - rates[earlier]
+    says_up, says_down = bool(RATE_UP.search(sentence)), bool(RATE_DOWN.search(sentence))
+    return (says_up and not says_down and change < 0) or (says_down and not says_up and change > 0)
+
+
 def validate_text(text, field, ctx):
     """Return all independently actionable local errors and the unbound numeric text."""
     issues = []
+    rates = None
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if re.search(r"\bsession\s*#?\d+\b.*\bsession\s*#?\d+\b", sentence, re.I):
+            rates = session_rates(ctx) if rates is None else rates
+            if wrong_direction(sentence, rates):
+                issues.append(NarrativeValidationError(
+                    f"{field}: the make rate did not change in that direction between those sessions. "
+                    "Compare the make percentages, not the make counts.",
+                    allowed_values={"make rate by session": {f"Session {number}": round(100 * rate, 1)
+                                                             for number, rate in sorted(rates.items())}},
+                ))
     if not text.strip():
         issues.append(NarrativeValidationError(f"{field}: provide readable coaching text."))
     if re.search(r"[<>\x00-\x08\x0b-\x1f]|https?://|www\.|\[[^\]]*\]\(", text, re.I):
@@ -355,6 +394,11 @@ def longitudinal_source(value, sentence, ledger, before, after):
 
 NAMED_NUMBER = re.compile(r"\b(shot|attempt|clip|session)\s*#?\s*$", re.I)
 
+# The elbow angle at release changes about 30° per frame, so it is only accurate to about this much.
+RELEASE_ELBOW_ACCURACY_DEG = 25
+ACCURACY_SENTENCE = re.compile(r"\belbow\b.*\b(?:accura\w*|measur\w*|camera|margin|uncertain\w*|within)\b|"
+                               r"\b(?:accura\w*|measur\w*|camera|margin|uncertain\w*|within)\b.*\belbow\b", re.I)
+
 
 def existing_names(ctx):
     """Shot and session numbers the player can refer to: {"shot": {...}, "session": {...}}."""
@@ -386,6 +430,17 @@ def verify_inline_numbers(text, field, ledger, frame_ids=()):
                     kind = "session" if named[1].casefold() == "session" else "shot"
                     if int(value) in names[kind]:
                         continue
+                    if kind == "session":
+                        issues.append(NarrativeValidationError(
+                            f"{field}: session {token} is not one of the player's sessions. Use the player's "
+                            "session numbers from session_numbers, never a session id.",
+                            allowed_values={"session numbers": sorted(names["session"])},
+                        ))
+                        continue
+                # "about 25 degrees" as the known accuracy limit of the release elbow angle.
+                if (value == RELEASE_ELBOW_ACCURACY_DEG and re.match(r"^\s*(?:°|degrees?\b)", after)
+                        and ACCURACY_SENTENCE.search(sentence)):
+                    continue
                 expected, key, label = None, None, "scope, meaning, or unit is ambiguous"
                 if (session and in_current_scope and not ctx.requested_pair
                         and re.search(r"\b(?:you|your|recorded|session|accuracy)\b", sentence, re.I)):
@@ -880,6 +935,10 @@ UNIT_FOLLOWS = re.compile(r"\s*(?:°|degrees?\b|ms\b|milliseconds?\b|%|percent\b
 def fact_unit(field):
     """'°' for an angle field, 'ms' for a timing field, None for counts, rates and others."""
     parts = set(field.split("."))
+    last = field.rsplit(".", 1)[-1]
+    # Shot counts and statistics belong to a measurement but have no unit.
+    if last.startswith("n_") or last in ("effect_size", "sample", "count", "sample_shots", "measurement_count"):
+        return None
     if "angle_deg" in parts:
         return "°"
     for metric, info in MEASUREMENTS.items():

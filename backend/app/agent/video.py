@@ -10,7 +10,7 @@ from typing import get_args
 import cv2
 
 from backend.app.agent.annotations import Focus, annotate, measured_angle
-from backend.app.agent.evidence import ROOT, VIDEO_ID
+from backend.app.agent.evidence import ROOT, VIDEO_ID, not_measurable
 from backend.app.measurements.joint_angles import POSE_FILENAME
 from backend.app.measurements.shot_features import FOLLOW_THROUGH_FRAMES
 
@@ -180,7 +180,8 @@ def shot_frames(shot, phases=None, root=ROOT, *, focus="", from_phase=""):
         if focus:
             prior_phase = from_phase if previous and previous[0] < frame else ""
             suffix = f":{focus}:{prior_phase}"
-            angle = measured_angle(rows[frame], side, focus)
+            # A shot marked not measurable (the video jumps) gets no overlay angle to quote.
+            angle = None if not_measurable(shot) else measured_angle(rows[frame], side, focus)
             if angle is not None:
                 angle = round(angle, 1)
             current = landmarks.get(str(frame))

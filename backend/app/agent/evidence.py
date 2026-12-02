@@ -274,6 +274,11 @@ def flight_geometry(shot, outcome, points):
     return geometry
 
 
+def not_measurable(shot):
+    """True when the shot's form angles could not be measured (the video jumps during the shot)."""
+    return (shot.analysis.get("biomechanics") or {}).get("measurement_quality") == "not_measurable"
+
+
 def shot_evidence(shot):
     tracking = shot.analysis.get("ball_tracking") or {}
     outcome = shot.analysis.get("shot_outcome") or {}
@@ -294,6 +299,10 @@ def shot_evidence(shot):
         "outcome_source": "player label" if shot.outcome_source == "manual" else
                           "unavailable" if shot.outcome not in ("made", "missed") else "experimental detector",
         "outcome_observation": outcome.get("observation"),
+        # A shot whose video jumps (recording paused, cut or zoomed) has no form angles; say why.
+        **({"form_measurement": {"status": "not_measured", "reason": shot.analysis["biomechanics"].get(
+            "measurement_note") or "Part of the shot is missing from the video."}}
+           if not_measurable(shot) else {}),
         "ball_flight": {
             "status": "available_2d" if number(tracked_frames) and tracked_frames > 0 else "unavailable",
             "tracking": {key: tracking[key] for key in
