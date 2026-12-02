@@ -27,6 +27,15 @@ def personal_profile(shots, anchor=None):
                 row["shot_id"] for row in rows if row["outcome"] == outcome
                 and _feature_value(row, field, FEATURES[field]) is not None
             ]
+    # Measurements ordered from the largest to the smallest make-versus-miss difference (effect size),
+    # so the coach leads with the measurement that leans most.
+    result["largest_differences"] = [
+        field for field, _ in sorted(
+            ((field, feature.get("effect_size")) for field, feature in result["features"].items()
+             if isinstance(feature.get("effect_size"), (int, float))),
+            key=lambda item: -abs(item[1]),
+        )
+    ]
     result["provenance"] = "Existing form_profile.make_vs_miss_bootstrap_bonferroni_v1"
     result["conditions"] = anchor.conditions if anchor else {}
     result["sample_shots"] = len(rows)

@@ -237,3 +237,31 @@ def test_other_shot_types_get_a_clear_local_answer():
 
     assert result.message.startswith("I only have your free-throw recordings")
     assert result.practice is None
+
+
+def test_made_counts_and_practice_numbers_are_read_correctly(monkeypatch):
+    from backend.app.agent.coaching_narrative import PRACTICE_AFTER, PRACTICE_BEFORE, longitudinal_kind
+
+    assert longitudinal_kind("you have made ", " shots in total") == "made"
+    assert longitudinal_kind("you missed ", " shots overall") == "missed"
+    assert longitudinal_kind("you made 17 of ", " shots") == "count"
+    for before, after in (("take ", " free throws"), ("on your next ", " shots"), ("shoot another ", " reps")):
+        assert PRACTICE_BEFORE.search(before) and PRACTICE_AFTER.match(after), before
+    assert not PRACTICE_BEFORE.search("you made ")
+
+
+def test_total_questions_get_all_time_counts():
+    result = ask("How many shots have I made in total?")
+
+    assert result.message.startswith("Across all your sessions you made 3 of 5 shots")
+
+
+def test_profile_ranks_measurements_by_difference():
+    from backend.app.agent.profile import personal_profile
+
+    shots = [synthetic_shot(index, player=PLAYER, outcome="made" if index <= 6 else "missed",
+                            knee=(100 if index <= 6 else 120) + index % 3, angle=120 + index % 2)
+             for index in range(1, 13)]
+    ranked = personal_profile(shots, shots[-1])["largest_differences"]
+
+    assert ranked[0] == "min_knee_angle"

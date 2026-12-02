@@ -380,6 +380,11 @@ def longitudinal_kind(before, after):
         return "angle"
     if re.search(r"\d\s+(?:of|out of)\s*$|\b(?:in|across)\s*$", before):  # "3 of 10", "in 10 attempts"
         return "count"
+    # "you have made 17 shots", "you missed 38": a make or miss count, not the number of shots.
+    if re.search(r"\b(?:made|make|hit|sank|knocked down)\s+(?:a total of\s+)?$", before):
+        return "made"
+    if re.search(r"\bmissed\s+(?:a total of\s+)?$", before):
+        return "missed"
     if re.match(r"^\s*(?:of|out of|/)\s*\d|^\s*(?:recorded |labell?ed )?(?:makes?|made)\b", after):
         return "made"
     if re.match(r"^\s*(?:recorded |labell?ed )?(?:misses|missed)\b", after):
@@ -413,6 +418,13 @@ def longitudinal_source(value, sentence, ledger, before, after):
 
 
 NAMED_NUMBER = re.compile(r"\b(shot|attempt|clip|session)\s*#?\s*$", re.I)
+
+# Practice instructions: "take 10 free throws", "on your next 5 shots", "shoot another 3 reps".
+PRACTICE_BEFORE = re.compile(
+    r"\b(?:take|taking|shoot|shooting|try|trying|do|doing|attempt|repeat|rehearse|next|another)\s+"
+    r"(?:(?:another|the next|your next|a set of|sets? of|about|around|at least)\s+)?$", re.I,
+)
+PRACTICE_AFTER = re.compile(r"^\s*(?:more\s+)?(?:free[- ]throws?|shots?|reps?|repetitions?|attempts?|sets?)\b", re.I)
 
 # The elbow angle at release changes about 30° per frame, so it is only accurate to about this much.
 RELEASE_ELBOW_ACCURACY_DEG = 25
@@ -457,6 +469,9 @@ def verify_inline_numbers(text, field, ledger, frame_ids=()):
                             allowed_values={"session numbers": sorted(names["session"])},
                         ))
                         continue
+                # "Take 10 free throws": a practice instruction, not a claim about the player's data.
+                if value is not None and PRACTICE_BEFORE.search(before) and PRACTICE_AFTER.match(after):
+                    continue
                 # "about 25 degrees" as the known accuracy limit of the release elbow angle.
                 if (value == RELEASE_ELBOW_ACCURACY_DEG and re.match(r"^\s*(?:°|degrees?\b)", after)
                         and ACCURACY_SENTENCE.search(sentence)):

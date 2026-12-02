@@ -32,7 +32,25 @@ OTHER_SHOT_TYPE = re.compile(
     r"\b(?:3[- ]?pointers?|three[- ]?pointers?|threes|jump ?shots?|lay-?ups?|mid[- ]?range|dunks?|"
     r"hook shots?|floaters?|corner threes?)\b", re.I,
 )
+TOTAL_COUNT = re.compile(
+    r"\b(?:how many|accuracy|percentage|make rate|shooting %)\b.*\b(?:in total|total|overall|altogether|so far|"
+    r"all (?:my|of my) (?:shots|sessions|practice))\b|\btotal (?:makes|shots|misses)\b", re.I,
+)
 MAX_TOOL_ROUNDS = 5
+
+
+def total_message(shots):
+    """All-time makes, misses and make rate from the player's saved shots."""
+    made = sum(shot.outcome == "made" for shot in shots)
+    missed = sum(shot.outcome == "missed" for shot in shots)
+    unknown = len(shots) - made - missed
+    if not made + missed:
+        return f"I have {len(shots)} saved shots, but none of their outcomes are known yet."
+    text = (f"Across all your sessions you made {made} of {made + missed} shots with a known outcome "
+            f"({100 * made / (made + missed):.1f}%), and missed {missed}.")
+    if unknown:
+        text += f" {unknown} more {'shot has' if unknown == 1 else 'shots have'} no made/missed label yet."
+    return text
 MAX_CALLS_PER_ROUND = 4
 LOGGER = logging.getLogger(__name__)
 
@@ -147,8 +165,9 @@ including any trailing colon.
 
 Makes versus misses. When the question is why the player misses, what differs between makes and misses,
 whether a measurement is the reason, or whether they are improving, numbers are the point of the answer:
-- Give the one or two comparisons with the largest effect from the make-versus-miss profile: the average
-  on makes, the average on misses and how many makes and misses had that measurement. For improvement,
+- Give the one or two comparisons that lean most, in the order of the profile's largest_differences
+  (first = largest): the average on makes, the average on misses and how many makes and misses had that
+  measurement. Bring up the release elbow angle only when the player asks about the elbow or release. For improvement,
   give the make count, attempts and make percentage of each compared session, and any average as a
   {{fact:index}}. Judge "up" or "down" from the percentages, not the make counts.
 - Write every one of these numbers, counts included, as a {{fact:index}} that cites the profile or
@@ -882,6 +901,9 @@ def coach(player_name, question, *, selected=None, comparison=(), history=(), mu
         result = CoachingResponse(response_type="general", message=(
             "I only have your free-throw recordings, so I can't review other kinds of shots. "
             "Ask me about your free throws: your makes and misses, a session or a specific shot."))
+    elif not authored and ctx.intent != "pain" and ctx.tools.session_id is None and TOTAL_COUNT.search(question):
+        # "How many have I made in total?": answer from all saved shots instead of generic text.
+        result = CoachingResponse(response_type="general", message=total_message(ctx.tools.shots))
     if (ctx.resource_request and not ctx.resources and ctx.intent != "pain"
             and not ctx.denied_pair and not ctx.explicit_selection_unavailable):
         resource = {"video": "video", "article": "article", "any": "resource"}[ctx.resource_request]
