@@ -494,3 +494,33 @@ def test_coach_tools_empty_states_and_ask_error(streamlit_app, monkeypatch):
     assert any(element.value == "No practice plan yet." for element in frontend.caption)
     assert "Ask what to practise" in {button.label for button in frontend.button}
     assert frontend.chat_input
+
+
+def test_saved_practice_plan_keeps_its_own_instructions_without_the_chat(streamlit_app):
+    from backend.app.agent.memory import empty_memory, save_memory
+
+    frontend, _ = streamlit_app
+    frontend.query_params["page"] = "coach"
+    frontend.run(timeout=20)
+    player = "plan_ui_" + uuid4().hex
+    plan = {"id": uuid4().hex, "title": "Shooting mechanics", "cue": "Finish tall.", "decision": "start",
+            "exercise": "Close-range delivery rehearsal", "knowledge_id": "mechanics", "drill_id": "close_range",
+            "prescribed_dose": {"sets": 2, "repetitions": 5, "duration_seconds": 180},
+            "guidance_basis": "general", "recorded_at": "2026-12-01T00:00:00+00:00",
+            "field": "release_elbow_angle", "pattern_direction": None, "conditions": {}, "session_id": None,
+            "evidence_ids": [], "supporting_shot_ids": [], "baseline_shot_ids": [], "last_row_id": 0,
+            "verified_personal_correction": False, "easier_after_feedback": False, "previous_focus_id": None,
+            "practice_instructions": "Stand one step from the rim and hold your follow-through for two counts.",
+            "practice_evaluation": "Four of five shots land with the same finish."}
+    save_memory(player, "", {**empty_memory(), "recommendations": [plan]})
+
+    # A new browser session: no chat messages, only the saved plan.
+    use_player(frontend, player)
+    assert frontend.session_state["messages"] == []
+    frontend.button(key="open_practice").click().run(timeout=20)
+    assert not frontend.exception
+    shown = {element.value for element in frontend.markdown}
+    assert plan["practice_instructions"] in shown
+    assert plan["practice_evaluation"] in shown
+    assert not any("Ask your coach how to tell this practice is working" in value for value in shown)
+    assert any(element.value == "2 sets × 5 reps · 180 seconds including resets" for element in frontend.caption)
