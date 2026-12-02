@@ -150,6 +150,29 @@ def number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+# Checked by eye on all 67 measured release frames (Esin and Jonny): every release elbow below 90° and every
+# release found by the pose alone (no ball evidence) was a wrong frame, too early or too late. A real release
+# has the arm extending. Free-throw knee dips were 98-138° for these players and 68° for a deep-dipping demo
+# player; the one 48° value was a pose error (feet at the edge of the picture), so below 60° is left out.
+MIN_RELEASE_ELBOW_DEG = 90
+MIN_KNEE_DIP_DEG = 60
+UNCONFIRMED_RELEASE = "pose_only_no_ball_evidence"
+
+
+def plausible_release(shot):
+    """False when the release frame is known to be unreliable, so release-based angles are left out."""
+    biomech = shot.analysis.get("biomechanics") or {}
+    value = biomech.get("release_elbow_angle")
+    method = (shot.analysis.get("shot_events") or {}).get("release_method")
+    return not (number(value) and value < MIN_RELEASE_ELBOW_DEG) and method != UNCONFIRMED_RELEASE
+
+
+def plausible_knee(shot):
+    """False when the deepest knee angle is impossible for a free throw (a pose error, e.g. feet cut off)."""
+    value = (shot.analysis.get("biomechanics") or {}).get("min_knee_angle")
+    return not (number(value) and value < MIN_KNEE_DIP_DEG)
+
+
 def measurement(shot, field):
     biomech = shot.analysis.get("biomechanics", {})
     events = shot.analysis.get("shot_events", {})
@@ -175,11 +198,13 @@ def measurement(shot, field):
         coverage = biomech.get(joint + "_coverage_pct")
         release_value = biomech.get("release_elbow_angle")
         requires_release = field in ("release_elbow_angle", "elbow_extension_after_release")
-        has_release = number(release_value) and 0 <= release_value <= 180 and biomech.get("release_angle_valid") is not False
+        has_release = (number(release_value) and 0 <= release_value <= 180
+                       and biomech.get("release_angle_valid") is not False and plausible_release(shot))
         has_end = ordered_events and type(end) is int and release < end
         needs_end = joint == "elbow" and field != "release_elbow_angle"
         valid = ordered_events and number(coverage) and MIN_COVERAGE_PCT <= coverage <= 100 and 0 <= value <= 180
         valid = valid and (not requires_release or has_release) and (not needs_end or has_end)
+        valid = valid and (joint != "knee" or plausible_knee(shot))
         status = "valid" if valid else "unreliable"
         if field == "release_elbow_angle" and valid:
             sample = 1

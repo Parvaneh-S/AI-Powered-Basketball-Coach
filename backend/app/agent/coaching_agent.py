@@ -16,7 +16,7 @@ from backend.app.agent.coaching_narrative import (
 )
 from backend.app.agent.context import ADVANCE_REQUEST, NEXT_FOCUS, EvidenceContext, PHASES
 from backend.app.agent.diagnostics import CoachingTrace
-from backend.app.agent.evidence import MEASUREMENTS, comparable
+from backend.app.agent.evidence import MEASUREMENTS, comparable, measurement
 from backend.app.agent.knowledge import KNOWLEDGE, search_knowledge, supporting_context
 from backend.app.agent.memory import active_focus, read_memory, save_memory
 from backend.app.agent.provider import (
@@ -711,15 +711,20 @@ def named_shot_message(shot):
     if biomechanics.get("measurement_quality") == "not_measurable":
         reason = biomechanics.get("measurement_note") or "part of the shot is missing from the video."
         return f"{heading} its angles could not be measured. {reason}"
-    values = []
+    values, left_out = [], []
     for field in NAMED_SHOT_FIELDS:
-        value = biomechanics.get(field)
+        # Same reliability check as everywhere else: an impossible or unconfirmed value is left out.
+        value = measurement(shot, field)["value"]
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             unit = " ms" if MEASUREMENTS[field]["unit"] == "ms" else "°"
             values.append(f"{MEASUREMENTS[field]['name'].lower()} {value:.0f}{unit}")
+        elif isinstance(biomechanics.get(field), (int, float)):
+            left_out.append(MEASUREMENTS[field]["name"].lower())
     if not values:
         return f"{heading} no reliable angles were measured for this shot."
-    return f"{heading} {', '.join(values)}."
+    note = (f" The {' and '.join(left_out)} {'is' if len(left_out) == 1 else 'are'} left out because "
+            "the detected release or pose was not reliable on this shot." if left_out else "")
+    return f"{heading} {', '.join(values)}.{note}"
 
 
 def session_message(summary, pattern, profile_available):

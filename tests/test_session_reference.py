@@ -265,3 +265,32 @@ def test_profile_ranks_measurements_by_difference():
     ranked = personal_profile(shots, shots[-1])["largest_differences"]
 
     assert ranked[0] == "min_knee_angle"
+
+
+def test_angles_from_an_unreliable_release_or_pose_are_left_out():
+    from backend.app.agent.evidence import measurement
+
+    def with_values(**changes):
+        base = synthetic_shot(1, player=PLAYER)
+        events = {**base.analysis["shot_events"], **changes.pop("events", {})}
+        return replace(base, analysis={**base.analysis, "shot_events": events,
+                                       "biomechanics": {**base.analysis["biomechanics"], **changes}})
+
+    normal = with_values(release_elbow_angle=150)
+    assert measurement(normal, "release_elbow_angle")["value"] == 150
+
+    # A release elbow below 90° is a wrong frame (the arm is not extending).
+    folded = with_values(release_elbow_angle=36)
+    assert measurement(folded, "release_elbow_angle")["status"] == "unreliable"
+    assert measurement(folded, "elbow_extension_after_release")["status"] == "unreliable"
+    assert measurement(folded, "min_knee_angle")["status"] == "valid"  # the rest of the shot stays
+
+    # A release found by the pose alone was wrong on every checked shot, even with a believable angle.
+    unconfirmed = with_values(release_elbow_angle=110, events={"release_method": "pose_only_no_ball_evidence"})
+    assert measurement(unconfirmed, "release_elbow_angle")["status"] == "unreliable"
+
+    # A deepest knee of 48° is a pose error, not a free-throw dip.
+    squat = with_values(min_knee_angle=48, knee_angle_range=129)
+    assert measurement(squat, "min_knee_angle")["status"] == "unreliable"
+    assert measurement(squat, "knee_angle_range")["status"] == "unreliable"
+    assert measurement(squat, "release_elbow_angle")["status"] == "valid"
