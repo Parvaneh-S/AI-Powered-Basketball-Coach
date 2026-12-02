@@ -92,11 +92,20 @@ python -m streamlit run frontend/app.py
 
 Then open http://localhost:8501. To check the backend on its own, open http://127.0.0.1:8000/api/health.
 
+## Players
+
+The app opens on the demo player `TestPlayer`. To add your own players, choose **Change player** at the bottom of the navigation rail, **Switch or add player** on the Home page, or open the sidebar. Type a name and choose **Add player**. The same controls let you switch between players.
+
+A player can also have an **age** and **sex**. Both are optional: set them when adding the player, or later under **<name>'s profile** in the same place. When given, they are sent to the AI coach with each question so it can tailor feedback where they matter (for example ball size, shooting range and practice load for a young player, or recovery for an older one). The coach is told never to assume skill or strength from them, and the player's own measurements always come first.
+
+Each player has their own practice sessions, recordings, shot history, form profile and coaching record (goal, practice plan and feedback). Uploads are saved under the player who is selected, and the AI coach only uses that player's data. Names are unique ignoring case, so `alice` cannot be added next to `Alice`.
+
 ## Recording tips
 
 - Upload **one free throw** ("One shot"), or a **practice video with several free throws** ("Multi-shot (practice video)"). No mode is preselected; choose one before analysing. In a practice video every shot is found automatically (each time the ball reaches the hoop, including shots taken straight after each other), cut into its own clip and analysed. This takes several minutes for a long video.
 - Choose the matching option: a video with several shots uploaded as "One shot", or a video with one shot uploaded as "Multi-shot", is refused with a message.
 - Only one video is analysed at a time; uploads are refused until the current analysis has finished.
+- You can leave the upload page (or refresh) while a video is analysed: the analysis keeps running, its progress shows at the top of every page, and a **Open session** button appears when it is done. Going back to **Upload video** shows the progress again. Restarting the backend stops a running analysis.
 - Film from the **side**, with the player's **whole body and the hoop** in the picture for the whole shot.
 - A **steady camera** (tripod or a fixed stand) gives the most reliable results. A handheld camera is supported, but sudden zooms can make the made/missed result `unknown`.
 - **Record continuously: do not pause the recording between shots, and do not zoom.** The app cuts out each shot itself, so waiting time costs nothing. If the video jumps during a shot (recording paused and resumed, cut, or zoomed), the release is often missing: the shot is still saved with its made/missed result, but its angles are shown as **Not measured** instead of wrong values.

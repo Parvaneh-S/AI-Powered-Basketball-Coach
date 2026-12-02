@@ -327,10 +327,11 @@ def ask(player, question, pair, selected, session_id, context_label):
 # ---------------------------------------------------------------- Practice tab
 
 def practice_details(focus):
-    """The coach's full drill text for this plan, if it was given in this conversation.
+    """The coach's full drill text for this plan.
 
-    The memory API stores the focus, cue, exercise name and dose but not the drill instructions,
-    or success criteria, so those come from the coaching response that recommended it.
+    The reply that recommended it, while it is still in this conversation, has the most detail
+    (setup, easier option, progression). Otherwise the saved plan's own instructions and success
+    criteria are used, so the plan stays the player's own after a refresh or a cleared chat.
     """
     for message in reversed(st.session_state.messages):
         coaching = message.get("coaching") or {}
@@ -338,6 +339,9 @@ def practice_details(focus):
         if practice and ((focus.get("drill_id") and practice.get("drill_id") == focus["drill_id"])
                          or practice.get("title") == focus.get("exercise")):
             return practice
+    if focus.get("practice_instructions"):
+        return {"instructions": focus["practice_instructions"], "evaluation": focus.get("practice_evaluation"),
+                "dose": focus.get("prescribed_dose")}
     return None
 
 

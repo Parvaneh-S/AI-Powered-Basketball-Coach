@@ -41,7 +41,7 @@ def save_recording(video_id, player_name, session_id, fingerprint, filename, ana
             from backend.app.database.sessions import InvalidSessionError
 
             session = db.get(PracticeSession, session_id)
-            if session is None or session.player_id != player.id:
+            if session is None or session.removed_at is not None or session.player_id != player.id:
                 raise InvalidSessionError("The selected session is unavailable for this player.")
 
         uploaded = datetime.now(timezone.utc)

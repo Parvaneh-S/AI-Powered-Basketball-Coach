@@ -58,6 +58,9 @@ class Player(Base):
         Integer, primary_key=True
     )
     name: Mapped[str] = mapped_column(String(100))
+    # Optional; the coach uses them to tailor feedback when given.
+    age: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sex: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     sessions: Mapped[list["PracticeSession"]] = relationship(
         back_populates="player"
@@ -78,6 +81,7 @@ class PracticeSession(Base):
         DateTime,
         default=lambda: datetime.now(timezone.utc),
     )
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     player: Mapped["Player"] = relationship(
         back_populates="sessions"
@@ -205,17 +209,37 @@ def ensure_shot_columns():
 ensure_shot_columns()
 
 
-def ensure_session_name():
+def ensure_session_columns():
     with engine.begin() as connection:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         schema = inspect(connection)
-        if schema.has_table("practice_sessions") and not any(
-            column["name"] == "name" for column in schema.get_columns("practice_sessions")
-        ):
+        if not schema.has_table("practice_sessions"):
+            return
+        columns = {column["name"] for column in schema.get_columns("practice_sessions")}
+        if "name" not in columns:
             connection.execute(text("ALTER TABLE practice_sessions ADD COLUMN name VARCHAR(100)"))
+        if "removed_at" not in columns:
+            connection.execute(text("ALTER TABLE practice_sessions ADD COLUMN removed_at DATETIME"))
 
 
-ensure_session_name()
+ensure_session_columns()
+
+
+def ensure_player_columns():
+    """Add the optional profile fields to databases made before they existed."""
+    with engine.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        schema = inspect(connection)
+        if not schema.has_table("players"):
+            return
+        columns = {column["name"] for column in schema.get_columns("players")}
+        if "age" not in columns:
+            connection.execute(text("ALTER TABLE players ADD COLUMN age INTEGER"))
+        if "sex" not in columns:
+            connection.execute(text("ALTER TABLE players ADD COLUMN sex VARCHAR(20)"))
+
+
+ensure_player_columns()
 
 
 if __name__ == "__main__":
