@@ -9,6 +9,7 @@ from backend.app.agent.evidence import MEASUREMENTS, number
 from backend.app.agent.knowledge import KNOWLEDGE, supporting_context
 from backend.app.agent.response import CoachAnswer, CoachingResponse, Decision, Practice
 from backend.app.agent.resources import named_resources
+from backend.app.agent.session_reference import player_session_numbers
 
 PHASE_LABELS = {
     "knee_dip": "deepest knee bend", "knee_max": "straightest knee position",
@@ -352,12 +353,23 @@ def longitudinal_source(value, sentence, ledger, before, after):
     return None
 
 
+NAMED_NUMBER = re.compile(r"\b(shot|attempt|clip|session)\s*#?\s*$", re.I)
+
+
+def existing_names(ctx):
+    """Shot and session numbers the player can refer to: {"shot": {...}, "session": {...}}."""
+    shots = ctx.tools.session_shots or ctx.tools.recording_shots or ([ctx.anchor] if ctx.anchor else [])
+    return {"shot": {shot.shot_number for shot in shots},
+            "session": set(player_session_numbers(ctx.tools.player, ctx.tools.shots))}
+
+
 def verify_inline_numbers(text, field, ledger, frame_ids=()):
     """Resolve clear current-session counts/rates and selected-shot measurements by meaning and unit."""
     ctx = ledger.ctx
     session_key = f"session:{ctx.tools.session_id}"
     session = ledger.records.get(session_key)
     issues, evidence = [], set()
+    names = None
     for paragraph in text.split("\n\n"):
         in_current_scope = not OUTCOME_SCOPE.search(paragraph) and not re.search(
             r"\b(?:before|after)\s+(?:i|you|we)\b|\b(?:he|she|they)\s+(?:took|attempted|made|missed)\b",
@@ -368,6 +380,12 @@ def verify_inline_numbers(text, field, ledger, frame_ids=()):
                 token = match[0]
                 before, after = sentence[:match.start()].casefold(), sentence[match.end():].casefold()
                 value = float(token) if re.fullmatch(r"\d+(?:\.\d+)?", token) else None
+                # "shot 1", "session 2": a name, not a measurement. Accept it only if it exists.
+                if value is not None and value.is_integer() and (named := NAMED_NUMBER.search(before)):
+                    names = names or existing_names(ctx)
+                    kind = "session" if named[1].casefold() == "session" else "shot"
+                    if int(value) in names[kind]:
+                        continue
                 expected, key, label = None, None, "scope, meaning, or unit is ambiguous"
                 if (session and in_current_scope and not ctx.requested_pair
                         and re.search(r"\b(?:you|your|recorded|session|accuracy)\b", sentence, re.I)):
@@ -401,9 +419,13 @@ def verify_inline_numbers(text, field, ledger, frame_ids=()):
                     if key is None and (average := scoped_average(before, after, ledger)):
                         key, expected, label = average
                 # Match a named metric and unit, never a coincidentally equal player value.
+                # A shot named in the question ("shot 1 of session 2") counts like a selected shot.
+                named_shot = getattr(ctx, "named_shot", None)
+                named_here = named_shot is not None and ctx.anchor == named_shot
                 if (key is None and ctx.anchor and not ctx.requested_pair and in_current_scope
-                        and (ctx.anchor == ctx.tools.selected or len(ctx.tools.shots) == 1)):
-                    single_shot = (not ctx.session or re.search(r"\b(?:this|the selected) shot\b", sentence, re.I))
+                        and (ctx.anchor == ctx.tools.selected or len(ctx.tools.shots) == 1 or named_here)):
+                    single_shot = (not ctx.session or named_here
+                                   or re.search(r"\b(?:this|the selected) shot\b", sentence, re.I))
                     group_claim = re.search(r"\b(?:average|mean|median|across|on (?:your )?(?:makes|misses)|"
                                             r"all (?:your )?(?:shots|attempts)|other attempt)\b", sentence, re.I)
                     if single_shot and not group_claim:
@@ -611,6 +633,19 @@ def canonical_ids(answer, ledger):
     answer.frame_ids = [fix(value) for value in answer.frame_ids]
     for ref in answer.facts:
         ref.evidence_id = fix(ref.evidence_id)
+        ref.field = canonical_fact_field(ref.field, ledger.facts.get(ref.evidence_id, {}))
+
+
+def canonical_fact_field(field, catalog):
+    """Restore a fact field a model shortened to its measurement name, when only one stored value matches.
+
+    Models often cite ``min_knee_angle`` for ``measurements.min_knee_angle.value``. The value still
+    comes from the stored evidence; an unknown or ambiguous name is left for validation to reject.
+    """
+    if not field or field in catalog:
+        return field
+    matches = [key for key in catalog if key.endswith(f".{field}.value") or key.endswith(f".{field}")]
+    return matches[0] if len(matches) == 1 else field
 
 
 def validate_answer(answer, ledger, discarded=None):
@@ -839,10 +874,41 @@ def validate_answer(answer, ledger, discarded=None):
     return values, option
 
 
+UNIT_FOLLOWS = re.compile(r"\s*(?:°|degrees?\b|ms\b|milliseconds?\b|%|percent\b)", re.I)
+
+
+def fact_unit(field):
+    """'°' for an angle field, 'ms' for a timing field, None for counts, rates and others."""
+    parts = set(field.split("."))
+    if "angle_deg" in parts:
+        return "°"
+    for metric, info in MEASUREMENTS.items():
+        if metric in parts and info["unit"] in ("degrees", "ms"):
+            return "°" if info["unit"] == "degrees" else " ms"
+    return None
+
+
+def format_fact(value, field, following):
+    """Show an angle in whole degrees and a timing in whole milliseconds, adding the unit if the text has none.
+
+    The stored value is unchanged; two decimals would suggest a precision 2D pose angles do not have.
+    """
+    unit = fact_unit(field) if number(value) else None
+    if unit is None:
+        return f"{value:g}"
+    text = f"{round(value):.0f}"
+    return text if UNIT_FOLLOWS.match(following) else text + unit
+
+
 def render_answer(answer, ledger, values, option):
     ctx = ledger.ctx
+    fields = [ref.field for ref in answer.facts]
     def resolve(text):
-        return FACT_TOKEN.sub(lambda match: f"{values[int(match[1])]:g}", text) if text else None
+        if not text:
+            return None
+        return FACT_TOKEN.sub(lambda match: format_fact(
+            values[int(match[1])], fields[int(match[1])] if int(match[1]) < len(fields) else "",
+            text[match.end():]), text)
 
     topic = answer.practice.topic if answer.practice else next(iter(answer.knowledge_ids), None)
     observations = [key for key in answer.evidence_ids if key in ctx.observations]
