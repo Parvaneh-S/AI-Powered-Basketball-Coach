@@ -35,6 +35,8 @@ st.session_state.setdefault("coach_recording", None)
 
 
 def go(page, session=None, recording=None):
+    # A practice-plan pop-up belongs to the page it was opened on.
+    st.session_state.pop("practice_dialog", None)
     params = {"page": page}
     if session is not None:
         params["session"] = str(session)

@@ -95,7 +95,12 @@ def open_practice_dialog():
     st.session_state["practice_dialog"] = True
 
 
-@st.dialog("My Practice Plan", width="large", icon=":material/assignment:")
+def close_practice_dialog():
+    st.session_state["practice_dialog"] = False
+
+
+# The pop-up stays open while the player uses it (saving a report, an error message) until they close it.
+@st.dialog("My Practice Plan", width="large", icon=":material/assignment:", on_dismiss=close_practice_dialog)
 def practice_dialog(player, memory, error):
     render_practice(player, memory, error)
 
@@ -135,7 +140,7 @@ def render_coach_page(player, sessions, requested_session):
     st.session_state.coach_attempt = attempt["shot_id"] if attempt else None
 
     render_secondary(player, sessions, recordings, memory, memory_error)
-    if st.session_state.pop("practice_dialog", False):
+    if st.session_state.get("practice_dialog"):
         practice_dialog(player, memory or {}, memory_error)
     typed = st.chat_input("Ask your coach anything…", max_chars=2000, submit_mode="disable", key="coach_composer")
     with st.container(key="coach_conversation"):
