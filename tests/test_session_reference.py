@@ -1,0 +1,149 @@
+"""
+Questions about "my last session", "session 2" or "shot 2" use the
+player's own numbering, and the local answer states the facts.
+"""
+
+import json
+from dataclasses import replace
+
+import httpx
+
+from backend.app.agent.coaching_agent import coach
+from backend.app.agent.evidence import number_clip_sessions
+from backend.app.agent.memory import empty_memory
+from backend.app.agent.session_reference import session_from_question
+from evaluation.fixtures import synthetic_shot
+
+PLAYER = "SessionReferencePlayer"
+
+
+def shot(index, session_id, outcome, **changes):
+    return synthetic_shot(index, player=PLAYER, outcome=outcome, session_id=session_id, **changes)
+
+
+def two_sessions():
+    """Session 1 (id 101): 2 made. Session 2 (id 102): 1 made, 2 missed; its shot 2 was not measurable."""
+
+    not_measured = shot(5, 102, "missed")
+    biomechanics = {**not_measured.analysis["biomechanics"], "measurement_quality": "not_measurable",
+                    "release_elbow_angle": None, "min_knee_angle": None,
+                    "measurement_note": "The video jumps at frame 32, during the shot."}
+    not_measured = replace(not_measured, analysis={**not_measured.analysis, "biomechanics": biomechanics})
+    shots = [shot(1, 101, "made"), shot(2, 101, "made"),
+             shot(4, 102, "made"), not_measured, shot(6, 102, "missed")]
+    return number_clip_sessions(shots)
+
+
+def ask(question):
+    return coach(PLAYER, question, shots=two_sessions(), persist=False, multimodal=False,
+                 memory_state=("", empty_memory()))
+
+
+def test_questions_name_the_players_own_sessions():
+    numbers = {1: 101, 2: 102}
+
+    assert session_from_question("How many did I make in my last session?", numbers) == 102
+    assert session_from_question("How was my most recent session", numbers) == 102
+    assert session_from_question("What were my angles in shot 2 of session 1", numbers) == 101
+    assert session_from_question("Compare session 1 and session 2", numbers) is None
+    assert session_from_question("Why do I miss?", numbers) is None
+    assert session_from_question("How was session 7?", numbers) is None
+
+
+def test_clip_sessions_are_numbered_in_saved_order():
+    shots = two_sessions()
+
+    assert [item.shot_number for item in shots] == [1, 2, 1, 2, 3]
+
+    # Several attempts in one recording keep the numbers stored with them.
+    recording = [replace(shot(index, 103, "made"), video_id="one_recording",
+                         analysis={**shot(index, 103, "made").analysis, "shot_number": index})
+                 for index in (7, 8)]
+    assert [item.shot_number for item in number_clip_sessions(recording)] == [7, 8]
+
+
+def test_last_session_question_answers_with_that_sessions_count():
+    result = ask("How many shots did I make in my last session")
+
+    assert result.message.startswith("I recorded 1 make out of 3 attempts")
+
+
+def test_named_shot_that_was_not_measured_says_so():
+    result = ask("What were my angles in shot 2 of session 2")
+
+    assert result.message.startswith("Shot 2 (missed): its angles could not be measured.")
+    assert "jumps at frame 32" in result.message
+
+
+def test_named_measured_shot_states_its_stored_values():
+    result = ask("What were my angles in shot 1 of session 2")
+
+    assert result.message.startswith("Shot 1 (made): elbow angle at estimated release 120°")
+
+
+def test_usage_limit_is_explained(monkeypatch):
+    from backend.app.agent.gemini_provider import GeminiProvider
+
+    monkeypatch.setenv("SHOTCOACH_PROVIDER", "gemini")
+
+    def respond(request):
+        return httpx.Response(429, json={"error": {"code": 429, "message": "Quota exceeded"}})
+
+    with GeminiProvider("test-only", transport=httpx.MockTransport(respond), retry_delays=()) as client:
+        result = coach(PLAYER, "How many shots did I make in my last session", shots=two_sessions(),
+                       client=client, persist=False, multimodal=False, memory_state=("", empty_memory()))
+
+    assert result.provenance["source"] == "fallback"
+    assert result.guidance_note.startswith("The AI coach reached its usage limit")
+    assert result.message.startswith("I recorded 1 make out of 3 attempts")
+
+
+def gemini_answer(monkeypatch, question, message):
+    """Ask with a Gemini stand-in that always replies with this message."""
+    from backend.app.agent.gemini_provider import GeminiProvider
+
+    monkeypatch.setenv("SHOTCOACH_PROVIDER", "gemini")
+
+    def respond(request):
+        part = {"text": json.dumps({"message": message})}
+        return httpx.Response(200, json={"candidates": [{"content": {"role": "model", "parts": [part]}}]})
+
+    with GeminiProvider("test-only", transport=httpx.MockTransport(respond), retry_delays=()) as client:
+        return coach(PLAYER, question, shots=two_sessions(), client=client, persist=False,
+                     multimodal=False, memory_state=("", empty_memory()))
+
+
+def test_named_shot_and_session_numbers_are_names_not_measurements(monkeypatch):
+    question = "What were my angles in shot 1 of session 2?"
+    result = gemini_answer(monkeypatch, question,
+                           "On shot 1 of session 2, your release elbow angle was 120°.")
+
+    assert result.provenance["source"] == "gemini_authored"
+
+
+def test_named_shot_angle_must_match_the_stored_value(monkeypatch):
+    question = "What were my angles in shot 1 of session 2?"
+    result = gemini_answer(monkeypatch, question,
+                           "On shot 1 of session 2, your release elbow angle was 150°.")
+
+    assert result.provenance["source"] == "fallback"
+
+
+def test_shots_and_sessions_that_do_not_exist_are_rejected(monkeypatch):
+    question = "What were my angles in shot 1 of session 2?"
+    for message in ("On shot 30 of session 2, you kept a steady rise.",
+                    "On shot 1 of session 9, you kept a steady rise."):
+        assert gemini_answer(monkeypatch, question, message).provenance["source"] == "fallback"
+
+
+def test_angles_and_timings_are_shown_rounded_with_a_unit():
+    from backend.app.agent.coaching_narrative import format_fact
+
+    knee = "measurements.min_knee_angle.value"
+    assert format_fact(107.94, knee, ", and you rose.") == "108°"
+    assert format_fact(107.94, knee, " degrees at the dip.") == "108"
+    assert format_fact(161.39, "measurements.release_elbow_angle.value", "°.") == "161"
+    assert format_fact(433.6, "measurements.shooting_motion_ms.value", ".") == "434 ms"
+    # Counts and rates are shown as stored.
+    assert format_fact(7, "made", " of 21") == "7"
+    assert format_fact(33.3, "accuracy_pct", "%") == "33.3"

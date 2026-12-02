@@ -4,7 +4,7 @@ import csv
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sqlalchemy import select
@@ -86,9 +86,14 @@ class RecordedShot:
     outcome_source: str
     analysis: dict
     row_id: int = 0
+    # Number within a session made of separate clips (one shot per video),
+    # in saved order; None keeps the number stored with the analysis.
+    position: int | None = None
 
     @property
     def shot_number(self):
+        if self.position is not None:
+            return self.position
         return self.analysis.get("shot_number", 1)
 
     @property
@@ -115,7 +120,30 @@ def load_shots(player):
             shots.append(RecordedShot(player, session_id, shot.shot_id, shot.video_id,
                          shot.outcome, shot.outcome_source,
                          analysis if isinstance(analysis, dict) else {}, shot.id))
-        return shots
+        return number_clip_sessions(shots)
+
+
+def number_clip_sessions(shots):
+    """
+    In a session where every video holds one shot (one-shot uploads or the
+    clips of a practice video), number the shots 1, 2, 3, ... in saved order,
+    the same order the session page lists them. Every clip is otherwise
+    stored as shot 1. Sessions from a full recording keep their numbers.
+    """
+
+    sessions = {}
+    for shot in shots:
+        sessions.setdefault(shot.session_id, []).append(shot)
+
+    positions = {}
+    for group in sessions.values():
+        videos = [shot.video_id for shot in group]
+        if len(group) > 1 and len(set(videos)) == len(videos):
+            for index, shot in enumerate(sorted(group, key=lambda item: item.row_id), start=1):
+                positions[shot.shot_id] = index
+
+    return [replace(shot, position=positions[shot.shot_id]) if shot.shot_id in positions else shot
+            for shot in shots]
 
 
 def number(value):

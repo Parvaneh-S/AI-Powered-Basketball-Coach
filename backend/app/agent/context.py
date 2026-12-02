@@ -20,6 +20,7 @@ from backend.app.agent.resources import (
     REVIEWED_ON,
 )
 from backend.app.agent.retrieval import CoachingTools
+from backend.app.agent.session_reference import player_session_numbers, session_id_for_number
 from backend.app.agent.session_analysis import representative_pair
 from backend.app.agent.annotations import Focus
 from backend.app.agent.video import angle_file, video_source
@@ -221,7 +222,9 @@ class EvidenceContext:
         if self.focus and self.focus.get("easier_after_feedback") and current_constraints.get("easier") is not False:
             self.easier_topic = self.focus["knowledge_id"]
         self.progress_records = {}
-        self.session_pair = tuple(dict.fromkeys(int(value) for match in re.findall(
+        # "Session 2" is the player's own numbering, mapped here to the database id.
+        session_numbers = player_session_numbers(player, self.tools.shots) if self.intent == "progress" else {}
+        self.session_pair = tuple(dict.fromkeys(session_id_for_number(value, session_numbers) for match in re.findall(
             r"\bsessions?\s*#?(\d+)\b(?:\s+(?:and|vs\.?|versus|&)\s*#?(\d+)\b)?", question, re.I,
         ) for value in match if value)) if self.intent == "progress" else ()
         self.comparison_camera = ("changed" if re.search(
@@ -254,6 +257,10 @@ class EvidenceContext:
             if len(attempts) == 2:
                 self.requested_pair = tuple(shot.shot_id for shot in attempts)
                 self.intent = "compare"
+        elif len(attempts) == 1 and not comparison:
+            # "What were my angles in shot 2?" is about that shot, not the first one.
+            self.anchor = attempts[0]
+        self.named_shot = attempts[0] if len(attempts) == 1 and not comparison else None
         if self.tools.session_id is not None and not comparison:
             if self.anchor not in self.tools.session_shots:
                 self.anchor = None

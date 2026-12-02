@@ -24,6 +24,7 @@ from backend.app.agent.provider import (
 )
 from backend.app.agent.player_input import player_update
 from backend.app.agent.response import CLARIFICATIONS, CoachAnswer, CoachingResponse, Decision, Observation, Practice
+from backend.app.agent.session_reference import player_session_numbers, session_from_question
 
 load_dotenv()
 
@@ -612,6 +613,9 @@ def render_response(decision, ctx):
         result.session_summary = ctx.session
         if intent == "shot" and decision.knowledge_id != "individual":
             result.message = session_message(ctx.session, bool(pattern), bool(ctx.profile))
+            if getattr(ctx, "named_shot", None) is not None:
+                # A question about one shot ("angles in shot 2") starts with that shot's own values.
+                result.message = f"{named_shot_message(ctx.named_shot)} {result.message}"
         if not pattern and ctx.session["attempts"] > 1 and not ctx.requested_pair:
             repeated = next(((field, data) for field, data in ctx.session["measurements"].items()
                              if data["sample"] > 1 and data["min"] == data["max"]), None)
@@ -641,6 +645,29 @@ def render_response(decision, ctx):
     return result
 
 
+NAMED_SHOT_FIELDS = ("release_elbow_angle", "min_knee_angle", "max_elbow_angle", "shooting_motion_ms")
+
+
+def named_shot_message(shot):
+    """The stored values of one shot, or why it could not be measured. Never estimated."""
+
+    biomechanics = shot.analysis.get("biomechanics") or {}
+    outcome = shot.outcome if shot.outcome in ("made", "missed") else "outcome unknown"
+    heading = f"Shot {shot.shot_number} ({outcome}):"
+    if biomechanics.get("measurement_quality") == "not_measurable":
+        reason = biomechanics.get("measurement_note") or "part of the shot is missing from the video."
+        return f"{heading} its angles could not be measured. {reason}"
+    values = []
+    for field in NAMED_SHOT_FIELDS:
+        value = biomechanics.get(field)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            unit = " ms" if MEASUREMENTS[field]["unit"] == "ms" else "°"
+            values.append(f"{MEASUREMENTS[field]['name'].lower()} {value:.0f}{unit}")
+    if not values:
+        return f"{heading} no reliable angles were measured for this shot."
+    return f"{heading} {', '.join(values)}."
+
+
 def session_message(summary, pattern, profile_available):
     total = summary["attempts"]
     known = summary["made"] + summary["missed"]
@@ -649,7 +676,7 @@ def session_message(summary, pattern, profile_available):
     if not known:
         text = f"I detected {total} {'attempt' if total == 1 else 'attempts'}. The outcomes are unknown."
     else:
-        text = f"I recorded {summary['made']} makes out of {known} attempts with known outcomes ({summary['accuracy_pct']:g}%)."
+        text = f"I recorded {summary['made']} {'make' if summary['made'] == 1 else 'makes'} out of {known} attempts with known outcomes ({summary['accuracy_pct']:g}%)."
         if summary["unknown"]:
             text += f" The outcomes of {summary['unknown']} other attempts are unknown."
         if summary["manual_labels"] < known:
@@ -758,6 +785,10 @@ def coach(player_name, question, *, selected=None, comparison=(), history=(), mu
                    "I’ve noted the correction for this review.")
         return CoachingResponse(response_type="general", message=message)
     memory = {**memory, **updates}
+    if session_id is None and not selected and not comparison:
+        # "All practice": a question about "my last session" or "session 2"
+        # uses that session (the player's own numbering, not the database id).
+        session_id = session_from_question(question, player_session_numbers(player_name, shots or ()))
     ctx = EvidenceContext(player_name, question, selected, comparison, history, memory, session_id=session_id, shots=shots)
     trace = CoachingTrace()
     try:
@@ -817,6 +848,11 @@ def coach(player_name, question, *, selected=None, comparison=(), history=(), mu
         resource = {"video": "video", "article": "article", "any": "resource"}[ctx.resource_request]
         note = f"I couldn’t find a verified {resource} for this request in the coaching catalog."
         result.guidance_note = " ".join(filter(None, (result.guidance_note, note)))
+    if not authored and (trace.provider_failure or {}).get("http_status") == 429:
+        # Say why the answer is shorter, instead of silently showing the fallback.
+        note = ("The AI coach reached its usage limit, so this answer comes straight from your saved data. "
+                "Wait a minute and ask again for a full answer.")
+        result.guidance_note = " ".join(filter(None, (note, result.guidance_note)))
     result.provenance = {
         "source": trace.source,
         "wording": "model_authored" if authored else "server_rendered",
