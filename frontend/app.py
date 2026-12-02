@@ -12,6 +12,7 @@ from frontend.service import (
     fetch_recordings,
     fetch_sessions,
     player_url,
+    remove_session,
     show_request_error,
     update_outcome,
     upload_video,
@@ -35,6 +36,7 @@ st.session_state.setdefault("coach_recording", None)
 
 
 def go(page, session=None, recording=None):
+    st.session_state.pop("session_removal", None)
     params = {"page": page}
     if session is not None:
         params["session"] = str(session)
@@ -248,6 +250,8 @@ def follow_upload_job(player, job_id):
 
 def sessions_page(sessions):
     st.title("Practice sessions")
+    if st.session_state.pop("session_removed", False):
+        st.success("Practice session removed.")
     st.button("Upload video", type="primary", icon=":material/upload:", on_click=go, args=("upload",))
     if sessions:
         session_cards(sessions, "all")
@@ -264,6 +268,29 @@ def change_recording(session_id, key):
     go("session", session_id, st.session_state[key])
 
 
+def confirm_session_removal(player, session):
+    session_id = session["session_id"]
+    st.warning("This permanently removes the session and its shot results from your practice history. "
+               "Video files stay on disk.")
+    cancel, confirm = st.columns(2)
+    if cancel.button("Cancel", key="cancel_remove_session", width="stretch"):
+        st.session_state.pop("session_removal", None)
+        st.rerun()
+    if confirm.button("Confirm removal", key="confirm_remove_session", type="primary", width="stretch"):
+        try:
+            remove_session(player, session_id)
+        except requests.RequestException as error:
+            show_request_error(error)
+            return
+        if st.session_state.coach_session == session_id:
+            st.session_state.coach_session = None
+            st.session_state.coach_recording = None
+            st.session_state.pop("coach_attempt", None)
+        st.session_state.session_removed = True
+        go("sessions")
+        st.rerun()
+
+
 def session_page(player, sessions):
     st.button("Back to sessions", type="tertiary", icon=":material/arrow_back:", on_click=go, args=("sessions",))
     session = requested_session(sessions)
@@ -271,8 +298,14 @@ def session_page(player, sessions):
         st.warning("This practice session is unavailable for the current player.")
         return
     session_id = session["session_id"]
-    st.title(session_name(session))
-    st.caption(date_label(session))
+    title, actions = st.columns([3, 1], vertical_alignment="center")
+    title.title(session_name(session))
+    title.caption(date_label(session))
+    if actions.button("Remove session", key="remove_session", icon=":material/delete:", width="stretch"):
+        st.session_state.session_removal = (player, session_id)
+    if st.session_state.get("session_removal") == (player, session_id):
+        with st.container(border=True):
+            confirm_session_removal(player, session)
     clip_results = st.session_state.get("clip_results")
     if clip_results and clip_results[0] == player and clip_results[1]["session_id"] == session_id:
         result = clip_results[1]

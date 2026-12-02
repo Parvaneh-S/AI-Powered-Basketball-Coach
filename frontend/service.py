@@ -56,6 +56,11 @@ def fetch_session_summary(player_name, session_id):
     return response.json()
 
 
+def remove_session(player_name, session_id):
+    response = requests.delete(f"{player_url(player_name)}/sessions/{session_id}", timeout=30)
+    response.raise_for_status()
+
+
 def upload_video(file, player_name, shooting_arm, session_id=None, session_name=None, mode="recording"):
     form_data = {
         "player_name": player_name,

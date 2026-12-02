@@ -29,6 +29,7 @@ def streamlit_app(monkeypatch):
     monkeypatch.setattr(requests, "get", lambda url, **kwargs: send("GET", url, **kwargs))
     monkeypatch.setattr(requests, "post", lambda url, **kwargs: send("POST", url, **kwargs))
     monkeypatch.setattr(requests, "patch", lambda url, **kwargs: send("PATCH", url, **kwargs))
+    monkeypatch.setattr(requests, "delete", lambda url, **kwargs: send("DELETE", url, **kwargs))
 
     frontend = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "frontend" / "app.py"))
     return frontend, client
@@ -60,6 +61,47 @@ def test_session_pages_accept_legacy_session_payload(streamlit_app, monkeypatch)
     assert history["Attempts"].sum() > 0
     assert history[["Makes", "Misses", "Unknown"]].isna().all().all()
     assert history["Accuracy"].eq("Unavailable").all()
+
+
+def test_remove_session_requires_confirmation_and_updates_history(streamlit_app):
+    from backend.app.api.main import claim_analysis_slot, release_analysis_slot
+    from backend.app.database.recordings import save_recording
+
+    frontend, client = streamlit_app
+    player = "remove_test_" + uuid4().hex
+    video = "remove_video_" + uuid4().hex
+    analysis = {"shot_id": f"{video}_shot_1", "shot_outcome": {"prediction": "made"}}
+    kept_id = save_recording("keep_" + video, player, None, uuid4().hex, "keep.mp4", [], {})
+    session_id = save_recording(video, player, None, uuid4().hex, "remove.mp4", [analysis], {})
+    player_path = f"/api/players/{player}"
+    session_path = f"{player_path}/sessions/{session_id}"
+
+    assert client.delete(f"/api/players/TestPlayer/sessions/{session_id}").status_code == 404
+    claim_analysis_slot()
+    try:
+        assert client.delete(session_path).status_code == 409
+    finally:
+        release_analysis_slot()
+
+    frontend.query_params.update({"player": player, "page": "session", "session": str(session_id)})
+    frontend.run(timeout=20)
+    frontend.button(key="remove_session").click().run(timeout=20)
+    frontend.button(key="cancel_remove_session").click().run(timeout=20)
+    assert frontend.query_params["session"] == str(session_id)
+    assert client.get(f"{session_path}/summary").status_code == 200
+    frontend.button(key="remove_session").click().run(timeout=20)
+    frontend.button(key="confirm_remove_session").click().run(timeout=20)
+
+    assert not frontend.exception
+    assert frontend.query_params["page"] == "sessions"
+    assert "session" not in frontend.query_params
+    assert frontend.success[0].value == "Practice session removed."
+    assert [row["session_id"] for row in client.get(f"{player_path}/sessions").json()] == [kept_id]
+    assert client.get(f"{session_path}/summary").status_code == 404
+    assert client.get(f"{player_path}/recordings/{video}").status_code == 404
+    assert client.get(f"{player_path}/shots").json() == []
+    assert client.delete(session_path).status_code == 404
+    assert save_recording(video, player, None, uuid4().hex, "remove.mp4", [analysis], {}) > session_id
 
 
 def test_streamlit_coach_video_and_player_switch(streamlit_app):

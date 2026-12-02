@@ -78,6 +78,7 @@ class PracticeSession(Base):
         DateTime,
         default=lambda: datetime.now(timezone.utc),
     )
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     player: Mapped["Player"] = relationship(
         back_populates="sessions"
@@ -205,17 +206,20 @@ def ensure_shot_columns():
 ensure_shot_columns()
 
 
-def ensure_session_name():
+def ensure_session_columns():
     with engine.begin() as connection:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         schema = inspect(connection)
-        if schema.has_table("practice_sessions") and not any(
-            column["name"] == "name" for column in schema.get_columns("practice_sessions")
-        ):
+        if not schema.has_table("practice_sessions"):
+            return
+        columns = {column["name"] for column in schema.get_columns("practice_sessions")}
+        if "name" not in columns:
             connection.execute(text("ALTER TABLE practice_sessions ADD COLUMN name VARCHAR(100)"))
+        if "removed_at" not in columns:
+            connection.execute(text("ALTER TABLE practice_sessions ADD COLUMN removed_at DATETIME"))
 
 
-ensure_session_name()
+ensure_session_columns()
 
 
 if __name__ == "__main__":

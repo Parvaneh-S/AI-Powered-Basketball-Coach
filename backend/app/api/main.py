@@ -22,6 +22,7 @@ from backend.app.database.duplicates import (
 from backend.app.database.sessions import (
     InvalidSessionError,
     list_player_sessions,
+    remove_session,
     validate_session,
 )
 from backend.app.pipeline.multi_shot_pipeline import (
@@ -596,6 +597,15 @@ async def get_player_sessions(player_name: str):
         list_player_sessions,
         player_name.strip(),
     )
+
+
+@app.delete("/api/players/{player_name}/sessions/{session_id}", status_code=204)
+def remove_player_session(player_name: str, session_id: int):
+    with _analysis_busy_lock:
+        if _analysis_busy:
+            raise HTTPException(status_code=409, detail="Wait for video analysis to finish before removing a session.")
+        if not remove_session(player_name.strip(), session_id):
+            raise HTTPException(status_code=404, detail="Session unavailable.")
 
 
 @app.get("/api/players/{player_name}/form-profile")
