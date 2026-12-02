@@ -160,16 +160,22 @@ def upload_page(player, sessions):
                           key=f"upload_session_{player}") or None
     name = st.text_input("Session name (optional)", max_chars=100, key=f"upload_name_{player}") if target is None else None
     arm = st.selectbox("Shooting arm", ["right", "left"], format_func=str.capitalize)
+    # "Full recording with session coaching" (mode "recording") is hidden here;
+    # its backend endpoint is kept and can be offered again by adding it back.
     modes = {
-        "recording": "Full recording with session coaching",
         "single": "One shot",
-        "multi": "Several shots (separate clips)",
+        "multi": "Multi-shot (practice video)",
     }
-    mode = st.radio("Analysis mode", list(modes), format_func=modes.__getitem__)
+    # No default: the player must choose, because each mode refuses the other kind of video.
+    mode = st.radio("Analysis mode", list(modes), index=None, format_func=modes.__getitem__,
+                    key=f"upload_mode_{player}")
     if not st.button("Analyze recording", type="primary", icon=":material/play_arrow:"):
         return
     if file is None:
         st.warning("Select a video to analyze.")
+        return
+    if mode is None:
+        st.warning("Choose an analysis mode: One shot or Multi-shot.")
         return
     if file.size > 1024 * 1024 * 1024:
         st.error("The maximum upload size is 1 GB.")
@@ -397,6 +403,12 @@ def main():
     # Fixed-position navigation renders first so it stays visible during long coaching requests.
     render_navigation(page, connected)
     player = st.session_state.player_name
+    # Keep the player in the address (?player=...) so a browser refresh
+    # stays on the same player. Navigation rewrites the address without it.
+    if player and st.query_params.get("player") != player:
+        st.query_params["player"] = player
+    elif not player:
+        st.query_params.pop("player", None)
     try:
         if not player:
             st.info("Enter a player name to see your sessions and start coaching.")

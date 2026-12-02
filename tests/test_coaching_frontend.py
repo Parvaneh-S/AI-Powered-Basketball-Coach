@@ -221,18 +221,17 @@ def test_upload_preview_and_named_session_redirect(streamlit_app, monkeypatch):
     from backend.app.database.recordings import save_recording
     from backend.app.pipeline import video_pipeline
 
-    def analyze(path, player, arm, filename, session_id, session_name, *, progress):
+    def analyze(path, player, arm, filename, session_id, *, session_name):
         assert Path(path).read_bytes() == b"test upload"
         assert arm == "left"
         assert session_name == "Wednesday practice"
         assert session_id is None
-        progress("Detecting the basketball", 10, 20)
         video_id = "upload_ui_" + uuid4().hex
         saved_id = save_recording(video_id, player, session_id, uuid4().hex, filename,
                                   [], {}, session_name=session_name)
         return {"session_id": saved_id, "video_id": video_id}
 
-    monkeypatch.setattr(video_pipeline, "process_uploaded_video", analyze)
+    monkeypatch.setattr(video_pipeline, "process_single_shot_video", analyze)
     frontend, client = streamlit_app
     frontend.run(timeout=20)
     player = "Upload " + uuid4().hex
@@ -248,6 +247,13 @@ def test_upload_preview_and_named_session_redirect(streamlit_app, monkeypatch):
         " Wednesday practice "
     )
     next(widget for widget in frontend.selectbox if widget.label == "Shooting arm").select("left")
+    # No analysis mode is preselected; the player has to choose one.
+    mode = next(widget for widget in frontend.radio if widget.label == "Analysis mode")
+    assert mode.value is None
+    assert mode.options == ["One shot", "Multi-shot (practice video)"]
+    next(button for button in frontend.button if button.label == "Analyze recording").click().run(timeout=20)
+    assert frontend.warning[0].value == "Choose an analysis mode: One shot or Multi-shot."
+    next(widget for widget in frontend.radio if widget.label == "Analysis mode").set_value("single")
     next(button for button in frontend.button if button.label == "Analyze recording").click().run(timeout=20)
     assert not frontend.exception
     assert frontend.title[0].value == "Wednesday practice"

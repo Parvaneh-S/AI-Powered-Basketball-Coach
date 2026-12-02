@@ -173,7 +173,7 @@ def refuse_multi_shot_video(video_path):
     if len(shots) >= 2:
         raise WrongUploadModeError(
             f"This video contains {len(shots)} shots. Please "
-            "upload it as 'Several shots (practice video)'."
+            "upload it as 'Multi-shot (practice video)'."
         )
 
 

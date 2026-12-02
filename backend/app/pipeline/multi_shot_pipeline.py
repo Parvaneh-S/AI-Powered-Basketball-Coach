@@ -175,9 +175,8 @@ def process_multi_shot_video(
 
         if not shots:
             raise NoShotsFoundError(
-                "No shots were found by the separate-clips detector. "
-                "Try 'Full recording with session coaching' or use a video "
-                "with the player's whole body visible."
+                "No shots were found in this video. Use a video with "
+                "the player's whole body, the ball and the hoop visible."
             )
 
         if len(shots) == 1:
