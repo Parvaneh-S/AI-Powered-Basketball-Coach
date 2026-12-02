@@ -158,13 +158,37 @@ def render_recording(recording, label_attempt, on_error, video_url):
             "Play from this attempt", key=f"play_attempt_{shot_id}"
         ):
             st.video(video_url, start_time=int(events["start_time_ms"] / 1000))
-        with st.form(f"label_attempt_{shot_id}"):
-            outcomes = {"made": "Made", "missed": "Missed", "auto": "Detector estimate"}
-            outcome = st.selectbox("Outcome label", outcomes, format_func=outcomes.get)
-            if st.form_submit_button("Save outcome"):
-                try:
-                    label_attempt(shot_id, outcome)
-                    st.rerun()
-                except requests.RequestException as error:
-                    on_error(error)
+        render_outcome_label(attempt, shot_id, label_attempt, on_error)
     return attempt
+
+
+def render_outcome_label(attempt, shot_id, label_attempt, on_error):
+    """Made / Missed buttons, and a button to go back to the detector's result."""
+    shot_outcome = attempt.get("shot_outcome") or {}
+    current = shot_outcome.get("final_outcome") or "unknown"
+    labelled_by_player = shot_outcome.get("outcome_source") == "manual"
+    detector = shot_outcome.get("prediction") or "unknown"
+
+    with st.container(border=True):
+        st.markdown("**Outcome**")
+        st.caption(f"Current: {current} ({'set by you' if labelled_by_player else 'detector'})")
+
+        choice = None
+        made_col, missed_col = st.columns(2)
+        # The button of the player's own label is highlighted.
+        if made_col.button("Made", key=f"label_made_{shot_id}", icon=":material/check:", width="stretch",
+                           type="primary" if labelled_by_player and current == "made" else "secondary"):
+            choice = "made"
+        if missed_col.button("Missed", key=f"label_missed_{shot_id}", icon=":material/close:", width="stretch",
+                             type="primary" if labelled_by_player and current == "missed" else "secondary"):
+            choice = "missed"
+        if labelled_by_player and st.button(f"Return to automatic (detector: {detector})",
+                                            key=f"label_auto_{shot_id}", icon=":material/undo:"):
+            choice = "auto"
+
+        if choice is not None:
+            try:
+                label_attempt(shot_id, choice)
+                st.rerun()
+            except requests.RequestException as error:
+                on_error(error)
