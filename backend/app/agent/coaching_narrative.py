@@ -93,6 +93,12 @@ MEDIA_RECOMMENDATION = re.compile(
     r"(?:video|tutorial|article|channel|YouTube|Vimeo|TikTok)\b|"
     r"\b(?:watch|read|check out|look up)\s+[\"“]", re.I,
 )
+# Describing what pictures show; only allowed when images were actually sent.
+SEEN_IMAGE_CLAIM = re.compile(
+    r"\b(?:in|from|on)\s+(?:your|the|this|that)\s+(?:[a-z-]+\s+){0,2}(?:frames?|overlays?|stills?)\b|"
+    r"\b(?:the|your|this)\s+(?:video|clip|footage|frames?|overlays?)\s+(?:clearly\s+)?(?:shows?|showed|reveals?)\b|"
+    r"\blooking\s+(?:directly\s+)?at\s+(?:your|the)\s+(?:video|clip|frames?|footage)\b", re.I,
+)
 VISUAL_FINISH_CLAIM = re.compile(
     r"\b(?:follow[ -]through|post.release)\b[^.!?]*\b(?:shows?|see|visible)\b"
     r"[^.!?]*\b(?:arm|elbow)\b[^.!?]*\b(?:extend\w*|straighten\w*|locks? out)\b", re.I,
@@ -807,6 +813,12 @@ def validate_answer(answer, ledger, discarded=None):
         if not verified_movement(f"{part}_{direction}"):
             issues.append(NarrativeValidationError("visual: the stated movement needs corroborating phase images.",
                                                   evidence_ids=sorted(ledger.images_sent)))
+    # With images switched off, no frame was ever seen, so none can be described.
+    if not getattr(ledger, "multimodal", True) and (seen := SEEN_IMAGE_CLAIM.search(answer.message)):
+        issues.append(NarrativeValidationError(
+            f"visual: images are switched off, so do not describe what frames or the video show ('{seen[0]}'). "
+            "Describe the measurements instead.",
+        ))
     if (finish := VISUAL_FINISH_CLAIM.search(answer.message)) and (
         not verified_movement("arm_straightens") or re.search(r"\bforward\b", finish[0], re.I)
     ) and not re.search(r"\b(?:no clear|not|can't|cannot|unclear)\b", finish[0], re.I):

@@ -311,6 +311,7 @@ def select_answer(client, settings, ctx, history, multimodal, trace):
         ctx.add_session_flight_observation()
 
     ledger = AuthorEvidence(ctx, history)
+    ledger.multimodal = multimodal
     packet = ledger.packet()
     anchor = ctx.anchor if not ctx.requested_pair or ctx.in_requested_pair(ctx.anchor) else None
     content = [text_part(json.dumps({

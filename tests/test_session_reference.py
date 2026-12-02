@@ -193,3 +193,20 @@ def test_a_not_measured_shot_says_why_in_its_evidence():
     assert evidence["form_measurement"]["status"] == "not_measured"
     assert "jumps at frame 32" in evidence["form_measurement"]["reason"]
     assert "form_measurement" not in shot_evidence(shots[0])
+
+
+def test_frames_are_not_described_when_no_images_were_sent(monkeypatch):
+    from backend.app.agent.coaching_narrative import SEEN_IMAGE_CLAIM
+
+    for claim in ("In your release frame and early follow-through frame, your arm extends.",
+                  "The video shows your knees bending.",
+                  "Here are your elbow angles from the video overlays on this shot.",
+                  "Looking at your clip, the dip is smooth."):
+        assert SEEN_IMAGE_CLAIM.search(claim), claim
+    for fine in ("Video cannot measure release speed.", "Record a video from the side.",
+                 "Your knee angle range averaged 71 degrees on makes.", "Keep the frame of your shot steady."):
+        assert not SEEN_IMAGE_CLAIM.search(fine), fine
+
+    question = "What were my angles in shot 1 of session 2?"
+    message = "On shot 1 of session 2, your release elbow angle was 120°. In your release frame, your arm is high."
+    assert gemini_answer(monkeypatch, question, message).provenance["source"] == "fallback"
