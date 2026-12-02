@@ -80,6 +80,26 @@ def questions(truth):
     ]
 
 
+def app_text(result):
+    """The reply as the coach chat shows it; practice details beyond the card stay in the practice panel."""
+    practice = result.practice
+    card = None
+    if practice:
+        dose = f" · {practice.dose.sets} set(s) × {practice.dose.repetitions} reps" if practice.dose else ""
+        card = f"[Practice card] {practice.title}{dose}"
+        spoken = " ".join(filter(None, (result.message, result.cue, result.explanation))).casefold()
+        details = [text for text in (practice.focus, practice.evaluation or practice.success_criteria)
+                   if text and text.casefold() not in spoken]
+        card = "\n".join([card, *details])
+    return "\n\n".join(filter(None, [
+        result.message,
+        *(entry.text for entry in result.strengths),
+        *(entry.text for entry in result.observations),
+        result.guidance_note, result.explanation, f"**{result.cue}**" if result.cue else None, card,
+        result.uncertainty, result.clarification, result.next_step,
+    ]))
+
+
 def run(player, out_dir, multimodal, pause):
     load_dotenv(override=True)
     truth = ground_truth(player)
@@ -92,11 +112,12 @@ def run(player, out_dir, multimodal, pause):
         result = coach(player, question, history=history if follow_up else (),
                        multimodal=multimodal, persist=False)
         seconds = round(time.perf_counter() - started, 1)
-        text = response_text(result)
+        text = app_text(result)
         provenance = result.provenance or {}
         usage = provenance.get("request_usage") or {}
         record = {
             "number": index, "group": group, "question": question, "answer": text,
+            "full_text": response_text(result),
             "source": provenance.get("source"), "reason": provenance.get("reason"),
             "provider_failure": provenance.get("provider_failure"),
             "validation_failures": provenance.get("validation_failures"),

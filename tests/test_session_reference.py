@@ -210,3 +210,13 @@ def test_frames_are_not_described_when_no_images_were_sent(monkeypatch):
     question = "What were my angles in shot 1 of session 2?"
     message = "On shot 1 of session 2, your release elbow angle was 120°. In your release frame, your arm is high."
     assert gemini_answer(monkeypatch, question, message).provenance["source"] == "fallback"
+
+
+def test_clear_pattern_claims_need_a_likely_pattern():
+    from backend.app.agent.coaching_narrative import unsupported_clear_pattern
+
+    assert unsupported_clear_pattern("A larger knee bend leaned higher on makes, showing a clear pattern.")
+    assert unsupported_clear_pattern("Your elbow shows a strong difference between makes and misses.")
+    for fine in ("Neither measurement shows a clear pattern yet.", "There is no clear difference.",
+                 "Your release elbow doesn't show a clear pattern.", "This could still be chance."):
+        assert unsupported_clear_pattern(fine) is None, fine

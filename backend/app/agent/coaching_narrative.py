@@ -93,6 +93,20 @@ MEDIA_RECOMMENDATION = re.compile(
     r"(?:video|tutorial|article|channel|YouTube|Vimeo|TikTok)\b|"
     r"\b(?:watch|read|check out|look up)\s+[\"“]", re.I,
 )
+# "a clear pattern", "clearly separates": overclaims unless the data shows a likely pattern.
+CLEAR_PATTERN_CLAIM = re.compile(
+    r"\b(?:clear|definite|definitive|proven|confirmed|strong|statistically (?:clear|significant))\s+"
+    r"(?:pattern|difference|trend|separation|link|habit)\b", re.I,
+)
+NEGATION = re.compile(r"\b(?:no|not|never|without|none|neither|nor|yet to|lacks?|cannot)\b|n['’]t\b", re.I)
+
+
+def unsupported_clear_pattern(text):
+    """The first non-negated 'clear pattern' style claim in the text, or None."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if (claim := CLEAR_PATTERN_CLAIM.search(sentence)) and not NEGATION.search(sentence):
+            return claim[0]
+    return None
 # Describing what pictures show; only allowed when images were actually sent.
 SEEN_IMAGE_CLAIM = re.compile(
     r"\b(?:in|from|on)\s+(?:your|the|this|that)\s+(?:[a-z-]+\s+){0,2}(?:frames?|overlays?|stills?)\b|"
@@ -813,6 +827,13 @@ def validate_answer(answer, ledger, discarded=None):
         if not verified_movement(f"{part}_{direction}"):
             issues.append(NarrativeValidationError("visual: the stated movement needs corroborating phase images.",
                                                   evidence_ids=sorted(ledger.images_sent)))
+    # "A clear pattern" needs a likely pattern in the player's data; "no clear pattern" is fine.
+    likely = (ctx.profile or {}).get("likely_patterns") or (ctx.session or {}).get("likely_patterns")
+    if not likely and (claim := unsupported_clear_pattern(answer.message)):
+        issues.append(NarrativeValidationError(
+            f"message: '{claim}' is not supported; no measurement shows a likely pattern between "
+            "makes and misses. Say which way it leans and that it could still be chance.",
+        ))
     # With images switched off, no frame was ever seen, so none can be described.
     if not getattr(ledger, "multimodal", True) and (seen := SEEN_IMAGE_CLAIM.search(answer.message)):
         issues.append(NarrativeValidationError(

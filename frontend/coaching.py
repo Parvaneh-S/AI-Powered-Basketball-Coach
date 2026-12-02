@@ -152,6 +152,11 @@ def render_progress(progress):
             st.caption(f"Player said the practice {'helped' if effect == 'helped' else 'didn’t help'}.")
 
 
+def amount(value, unit):
+    """Angles in whole degrees and timings in whole milliseconds; 2D pose has no finer precision."""
+    return f"{value:.0f}" if unit in ("degrees", "ms") else f"{value:g}"
+
+
 def render_response(result, player, api_url, key, practice_link=None):
     """Render one coaching reply. With `practice_link`, a recommended practice is shown as a compact
     card with a link to the separate practice panel."""
@@ -232,14 +237,15 @@ def render_response(result, player, api_url, key, practice_link=None):
     if details:
         with st.expander("Measurements", expanded=result.get("show_details", False)):
             for detail in details:
+                unit = detail.get("unit")
                 if "value" in detail:
-                    st.write(f"{detail['name']} · {detail['value']:g} {detail['unit']}")
+                    st.write(f"{detail['name']} · {amount(detail['value'], unit)} {unit}")
                     st.caption(detail["provenance"])
                 elif "first" in detail:
-                    st.write(f"{detail['first']:g} → {detail['second']:g} {detail['unit']}")
+                    st.write(f"{amount(detail['first'], unit)} → {amount(detail['second'], unit)} {unit}")
                 elif "mean_made" in detail:
-                    st.write(f"Average on makes {detail['mean_made']:g} {detail['unit']} · "
-                             f"average on misses {detail['mean_missed']:g} {detail['unit']}")
+                    st.write(f"Average on makes {amount(detail['mean_made'], unit)} {unit} · "
+                             f"average on misses {amount(detail['mean_missed'], unit)} {unit}")
                 elif detail.get("outcome_source"):
                     st.caption(detail["outcome_source"])
     resource = result.get("instructional_resource")
