@@ -284,3 +284,36 @@ def test_automatic_and_player_labels_count_the_same():
 
     relabelled = [dict(shot, outcome_source="manual") for shot in confirmed + automatic]
     assert compute_form_profile(relabelled) == mixed
+
+
+def few_makes(made_values, missed_values, feature="elbow_angle_range"):
+    shots = simulated_shots(len(made_values), len(missed_values), seed=21)
+    for shot, value in zip(shots, list(made_values) + list(missed_values)):
+        shot["features"][feature] = value
+    return shots
+
+
+def test_early_lead_when_both_makes_stand_out_from_most_misses():
+    # Like Jonny: 2 measured makes, 18 misses, and both makes above almost every miss.
+    misses = [89, 89, 92, 93, 93, 93, 93, 94, 96, 97, 98, 98, 100, 100, 101, 102, 102, 105]
+    profile = compute_form_profile(few_makes([103.0, 105.8], misses))
+
+    lead = next(lead for lead in profile["early_leads"] if lead["field"] == "elbow_angle_range")
+    assert lead["direction"] == "higher_on_makes" and lead["result"] == "early_lead"
+    assert lead["n_made"] == 2 and lead["n_missed"] == 18 and lead["misses_as_far"] == 1
+    assert profile["status"] == "insufficient_data"  # an early lead is not a pattern
+    assert "likely_patterns" not in profile
+
+
+def test_no_early_lead_when_makes_sit_among_the_misses():
+    misses = [89, 89, 92, 93, 93, 93, 93, 94, 96, 97, 98, 98, 100, 100, 101, 102, 102, 105]
+    profile = compute_form_profile(few_makes([93.5, 101.5], misses))
+
+    assert all(lead["field"] != "elbow_angle_range" for lead in profile["early_leads"])
+
+
+def test_no_early_leads_once_makes_can_be_tested():
+    profile = compute_form_profile(simulated_shots(10, 10, made_shift={"elbow_angle_range": 30.0}))
+
+    assert profile["early_leads"] == []
+    assert "elbow_angle_range" in profile["likely_patterns"]

@@ -77,6 +77,13 @@ FAMILY_FALSE_ALARM_RATE = 0.05
 
 MISS_TYPES = ("short", "long")
 
+# Early leads: with only one or two usable makes no test is possible, but when every make sits
+# beyond most misses on a measurement, that is worth testing on the next set. Enough misses are
+# needed to say what "most misses" look like; the share is how far beyond the makes must sit.
+MIN_MISSES_FOR_LEAD = 8
+LEAD_SHARE = 0.8
+MAX_LEADS = 2
+
 
 def _is_number(value):
     return (
@@ -435,6 +442,43 @@ def _miss_direction_profile(labelled, rng):
     return profile
 
 
+def _early_leads(labelled):
+    """
+    Measurements on which every one of a player's few makes (1 or 2) sits beyond most misses.
+
+    Not a test: with so few makes this can easily be chance, so a lead is something to try on
+    the next set, never a pattern. Uses only measurements that do not depend on the exact
+    release frame. Strongest first, at most MAX_LEADS.
+    """
+
+    leads = []
+    for feature in CONSISTENCY_FEATURES:
+        values, is_made, _, _ = _feature_rows(labelled, feature)
+        made = [value for value, made_shot in zip(values, is_made) if made_shot]
+        missed = [value for value, made_shot in zip(values, is_made) if not made_shot]
+        if not 1 <= len(made) < MIN_PER_OUTCOME or len(missed) < MIN_MISSES_FOR_LEAD:
+            continue
+        # Share of misses below the lowest make, and above the highest make.
+        below = sum(value < min(made) for value in missed) / len(missed)
+        above = sum(value > max(made) for value in missed) / len(missed)
+        for share, direction, beyond in ((below, "higher_on_makes", above), (above, "lower_on_makes", below)):
+            if share >= LEAD_SHARE:
+                leads.append({
+                    "field": feature,
+                    "direction": direction,
+                    "result": "early_lead",
+                    "make_values": [round(value, 2) for value in made],
+                    "median_missed": round(float(np.median(missed)), 2),
+                    "n_made": len(made),
+                    "n_missed": len(missed),
+                    # Misses at least as far out as the makes: the fewer, the more the makes stand out.
+                    "misses_as_far": len(missed) - round(share * len(missed)),
+                    "share_of_misses_inside": round(share, 2),
+                })
+    leads.sort(key=lambda lead: -lead["share_of_misses_inside"])
+    return leads[:MAX_LEADS]
+
+
 def compute_form_profile(shots, seed=RANDOM_SEED):
     """
     Build a form profile from a list of shots.
@@ -501,6 +545,7 @@ def compute_form_profile(shots, seed=RANDOM_SEED):
             f"{MIN_PER_OUTCOME} misses. Currently: "
             f"{made_count} made, {missed_count} missed."
         )
+        profile["early_leads"] = _early_leads(labelled)
         return profile
 
     rng = np.random.default_rng(seed)
@@ -564,6 +609,7 @@ def compute_form_profile(shots, seed=RANDOM_SEED):
     if any("miss_direction" in shot for shot in labelled):
         profile["miss_direction"] = _miss_direction_profile(labelled, rng)
 
+    profile["early_leads"] = _early_leads(labelled)
     return profile
 
 

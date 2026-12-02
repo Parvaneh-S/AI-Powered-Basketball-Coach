@@ -658,3 +658,63 @@ def test_bold_marks_inside_key_takeaway_are_removed():
     result, _ = ask("Why did I miss?", [{"message": "The evidence does not establish a specific personal cause.",
                                          "key_takeaway": f"**{TAKEAWAY}**"}])
     assert result.key_takeaway == TAKEAWAY
+
+
+def few_makes_player(monkeypatch, *, short_misses=16, long_misses=3):
+    """Jonny's situation: 2 measured makes, many misses, most of them landing before the rim centre."""
+    from backend.app.agent import context as context_module
+    from evaluation.fixtures import synthetic_shot
+
+    shots = []
+    for index in range(1, 3):
+        shot = synthetic_shot(index, outcome="made")
+        shot.analysis["biomechanics"]["elbow_angle_range"] = 103 + index
+        shots.append(shot)
+    sides = ["before_rim_centre"] * short_misses + ["beyond_rim_centre"] * long_misses
+    for index, side in enumerate(sides, start=3):
+        shot = synthetic_shot(index, outcome="missed")
+        shot.analysis["biomechanics"]["elbow_angle_range"] = 88 + index % 12
+        shot.analysis["flight_side"] = side
+        shots.append(shot)
+    original = context_module.shot_evidence
+
+    def with_flight(shot):
+        evidence = original(shot)
+        if side := shot.analysis.get("flight_side"):
+            evidence["ball_flight"]["path_relative_to_rim"] = {
+                "camera_view_estimate": "unclear", "crossing_side_along_travel": side,
+                "crossing_offset_rim_widths": 1.2}
+        return evidence
+
+    monkeypatch.setattr(context_module, "shot_evidence", with_flight)
+    return shots
+
+
+def test_miss_question_without_a_selection_gets_where_misses_land_and_early_leads(monkeypatch):
+    shots = few_makes_player(monkeypatch)
+    client = MockOpenAI([{"message": "Most of your misses look short.", "key_takeaway": TAKEAWAY}])
+    coach("Fixture", "Why am I missing the shots?", shots=shots, client=client, persist=False,
+          multimodal=False, memory_state=("", empty_memory()))
+    evidence = input_packet(client)["evidence"]
+
+    tendency = evidence["practice:miss_tendency"]
+    assert tendency["technical"]["dominant_count"] == 16 and tendency["technical"]["misses_with_direction"] == 19
+    assert "16 of 19 misses" in tendency["text"] and "camera angle cannot fully confirm" in tendency["text"]
+    lead = next(value for key, value in evidence.items() if key.startswith("early_lead:elbow_angle_range"))
+    assert lead["technical"]["direction"] == "higher_on_makes" and lead["technical"]["n_made"] == 2
+    assert "recording" not in input_packet(client)["knowledge"]
+
+
+def test_an_even_split_of_misses_is_not_reported_as_a_tendency(monkeypatch):
+    shots = few_makes_player(monkeypatch, short_misses=10, long_misses=9)
+    client = MockOpenAI([{"message": "Your misses land on both sides.", "key_takeaway": TAKEAWAY}])
+    coach("Fixture", "Why am I missing the shots?", shots=shots, client=client, persist=False,
+          multimodal=False, memory_state=("", empty_memory()))
+    assert "practice:miss_tendency" not in input_packet(client)["evidence"]
+
+
+@pytest.mark.parametrize(("question", "topic"), [
+    ("Why am I missing the shots?", "routine"), ("The tracking is missing frames", "recording")])
+def test_missing_shots_is_not_a_recording_question(question, topic):
+    from backend.app.agent.knowledge import search_knowledge
+    assert search_knowledge(question)[0] == topic

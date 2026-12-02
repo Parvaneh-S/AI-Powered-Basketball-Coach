@@ -652,10 +652,11 @@ class AuthorEvidence:
                                   if field in consistency}} if consistency else {}) | (
                 {"miss_direction": {field: directions[field] for field in ("status", "counts", "likely_patterns")
                                     if field in directions}} if directions else {})
-        if key.startswith(("consistency:", "miss_split:")):
+        if key.startswith(("consistency:", "miss_split:", "early_lead:")):
             fields = ("field", "miss_type", "unit", "n_made", "n_missed", "n_short", "n_long", "mean_made",
                       "mean_short", "mean_long", "direction", "effect_size", "mean_distance_made",
-                      "mean_distance_missed", "largest_deviation_features")
+                      "mean_distance_missed", "largest_deviation_features", "result", "make_values",
+                      "median_missed", "misses_as_far")
             technical = record["technical"]
             return {"topic": record["topic"],
                     "technical": {name: technical[name] for name in fields if name in technical}}
