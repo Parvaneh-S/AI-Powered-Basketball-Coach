@@ -8,7 +8,10 @@ import streamlit as st
 from frontend.coach_tabs import PANELS, render_coach_page
 from frontend.service import (
     API_URL,
+    create_player,
+    error_text,
     fetch_job,
+    fetch_players,
     fetch_recordings,
     fetch_sessions,
     player_url,
@@ -28,8 +31,8 @@ PAGES = {
 }
 NO_SESSION = 0
 st.set_page_config(page_title="ShotCoach", page_icon="🏀", layout="wide", initial_sidebar_state="collapsed")
-st.session_state.setdefault("player_name", st.query_params.get("player", "TestPlayer"))
-st.session_state.setdefault("player_selector", st.session_state.player_name)
+# None until the player list is loaded; main() then picks a default.
+st.session_state.setdefault("player_name", st.query_params.get("player"))
 st.session_state.setdefault("messages", [])
 st.session_state.setdefault("coach_session", None)
 st.session_state.setdefault("coach_recording", None)
@@ -51,11 +54,12 @@ def continue_coaching():
         st.query_params["attempt"] = attempt
 
 
-def change_player():
-    player = st.session_state.player_selector.strip()
+def change_player(player):
+    """Switch player and drop everything on screen that belonged to the previous one."""
     if player == st.session_state.player_name:
         return
     st.session_state.player_name = player
+    st.session_state.player_switched = True
     st.session_state.messages = []
     st.session_state.pop("pending_question", None)
     st.session_state.coach_session = None
@@ -67,6 +71,50 @@ def change_player():
     st.session_state.pop("clip_results", None)
     current = st.query_params.get("page", "home")
     go("sessions" if current == "session" else current)
+
+
+def pick_player(key):
+    change_player(st.session_state[key])
+
+
+def add_player(prefix):
+    key = f"{prefix}_new_player_name"
+    try:
+        name = create_player(st.session_state.get(key, ""))
+    except requests.RequestException as error:
+        st.session_state.player_error = (prefix, error_text(error).removeprefix("API error: "))
+        return
+    st.session_state[key] = ""
+    st.session_state.player_added = name
+    change_player(name)
+
+
+def player_controls(players, prefix):
+    """Choose an existing player or add a new one. Each player's history and coaching stay separate."""
+    current = st.session_state.player_name
+    # A player opened from the address may not be saved yet; they are created on their first upload.
+    options = players if not current or current in players else [current, *players]
+    if options:
+        key = f"{prefix}_player_selector"
+        st.session_state[key] = current if current in options else None
+        st.selectbox("Player", options, key=key, on_change=pick_player, args=(key,),
+                     placeholder="Choose a player")
+    with st.form(f"{prefix}_new_player", border=False):
+        st.text_input("New player name", max_chars=100, key=f"{prefix}_new_player_name")
+        st.form_submit_button("Add player", key=f"{prefix}_add_player", icon=":material/person_add:",
+                              on_click=add_player, args=(prefix,))
+    error = st.session_state.get("player_error")
+    if error and error[0] == prefix:
+        st.error(st.session_state.pop("player_error")[1])
+    st.caption("Each player has their own sessions, history and coaching.")
+
+
+@st.dialog("Players")
+def players_dialog(players):
+    player_controls(players, "dialog")
+    # Close the dialog and reload the page for the newly selected player.
+    if st.session_state.pop("player_switched", False):
+        st.rerun()
 
 
 def session_name(session):
@@ -114,7 +162,12 @@ def session_cards(sessions, key):
                                  on_click=go, args=("session", session["session_id"]))
 
 
-def home_page(sessions):
+def home_page(sessions, players):
+    name_column, switch_column = st.columns([3, 1.3], vertical_alignment="center")
+    name_column.caption(f":material/person: Practicing as **{markdown_text(st.session_state.player_name)}**")
+    if switch_column.button("Switch or add player", key="home_change_player", type="tertiary",
+                            icon=":material/group:"):
+        players_dialog(players)
     with st.container(key="practice_hero"):
         st.title("Ready for your next practice?", anchor=False)
         st.write("Upload a recording to review your shooting form and get feedback from your coach.")
@@ -376,7 +429,11 @@ def render_brand(key):
         st.markdown("**ShotCoach**", width="content")
 
 
-def render_navigation(page, connected):
+def markdown_text(value):
+    return re.sub(r"([\\`*_{}\[\]()<>#+\-.!|:~$])", r"\\\1", value or "")
+
+
+def render_navigation(page, connected, players):
     active = "sessions" if page in ("upload", "session") else page
     with st.container(key="main_navigation"):
         render_brand("navigation_brand")
@@ -387,8 +444,11 @@ def render_navigation(page, connected):
                           icon=icon, width="stretch", **options)
         with st.container(key="navigation_player"):
             st.caption("Current player")
-            name = re.sub(r"([\\`*_{}\[\]()<>#+\-.!|:~$])", r"\\\1", st.session_state.player_name)
+            name = markdown_text(st.session_state.player_name)
             st.markdown(f":material/person: **{name or 'No player selected'}**")
+            if st.button("Change player", key="nav_change_player", type="tertiary", icon=":material/group:",
+                         disabled=not connected):
+                players_dialog(players)
             status = "connected" if connected else "disconnected"
             st.caption(f":{'green' if connected else 'red'}[:material/circle:] Backend {status}")
 
@@ -421,10 +481,24 @@ def main():
         connected = True
     except requests.RequestException:
         connected = False
+    # Only a callback from a full run can be pending here; a dialog handles its own.
+    st.session_state.pop("player_switched", None)
+    players = []
+    if connected:
+        try:
+            players = [item["name"] for item in fetch_players()]
+        except requests.RequestException as error:
+            show_request_error(error)
+        if st.session_state.player_name is None:
+            # First visit: the demo player if present, otherwise the first saved player.
+            default = "TestPlayer" if "TestPlayer" in players else next(iter(players), "")
+            st.session_state.player_name = default
+    if added := st.session_state.pop("player_added", None):
+        st.toast(f"Added {added}. Their uploads and coaching are saved separately.", icon=":material/person_add:")
     with st.sidebar:
-        st.subheader("Current player")
-        st.text_input("Player name", key="player_selector", on_change=change_player)
-        st.caption("Use the same name for all of your practice recordings.")
+        st.subheader("Players")
+        if connected:
+            player_controls(players, "sidebar")
         with st.container(key="sidebar_backend_status"):
             if connected:
                 st.success("Backend connected")
@@ -434,7 +508,7 @@ def main():
     with st.container(key=f"shotcoach_header_{page}"):
         render_brand("header_brand")
     # Fixed-position navigation renders first so it stays visible during long coaching requests.
-    render_navigation(page, connected)
+    render_navigation(page, connected, players)
     player = st.session_state.player_name
     # Keep the player in the address (?player=...) so a browser refresh
     # stays on the same player. Navigation rewrites the address without it.
@@ -444,11 +518,16 @@ def main():
         st.query_params.pop("player", None)
     try:
         if not player:
-            st.info("Enter a player name to see your sessions and start coaching.")
+            if not connected:
+                st.error("Cannot reach the backend. Start the FastAPI server, then refresh this page.")
+                return
+            st.title("Who is practicing?", anchor=False)
+            st.write("Add a player to start uploading recordings. Each player gets their own history and coaching.")
+            player_controls(players, "start")
             return
         sessions = fetch_sessions(player)
         if page == "home":
-            home_page(sessions)
+            home_page(sessions, players)
         elif page == "upload":
             upload_page(player, sessions)
         elif page == "sessions":

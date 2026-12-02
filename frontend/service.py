@@ -12,6 +12,18 @@ def player_url(player_name):
     return f"{API_URL}/api/players/{quote(player_name, safe='')}"
 
 
+def fetch_players():
+    response = requests.get(f"{API_URL}/api/players", timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
+def create_player(player_name):
+    response = requests.post(f"{API_URL}/api/players", json={"name": player_name}, timeout=30)
+    response.raise_for_status()
+    return response.json()["name"]
+
+
 def fetch_player_history(player_name):
     response = requests.get(
         f"{player_url(player_name)}/shots",

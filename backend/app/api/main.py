@@ -19,6 +19,11 @@ from starlette.concurrency import run_in_threadpool
 from backend.app.database.duplicates import (
     DuplicateVideoError,
 )
+from backend.app.database.players import (
+    PlayerExistsError,
+    create_player,
+    list_players,
+)
 from backend.app.database.sessions import (
     InvalidSessionError,
     list_player_sessions,
@@ -534,6 +539,27 @@ def get_job(job_id: str):
             )
 
         return dict(job)
+
+
+class NewPlayer(BaseModel):
+    name: str = Field(max_length=200)
+
+
+@app.get("/api/players")
+def get_players():
+    """Every player on this machine, with session and attempt counts."""
+    return list_players()
+
+
+@app.post("/api/players", status_code=201)
+def add_player(player: NewPlayer):
+    """Create a player before their first upload. Names are unique ignoring case."""
+    try:
+        return {"name": create_player(player.name)}
+    except PlayerExistsError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @app.get("/api/players/{player_name}/recordings")

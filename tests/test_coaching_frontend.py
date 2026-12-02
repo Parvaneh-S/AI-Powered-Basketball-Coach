@@ -35,6 +35,17 @@ def streamlit_app(monkeypatch):
     return frontend, client
 
 
+def use_player(frontend, name):
+    """Select an existing player, or add a new one, with the sidebar player controls."""
+    selector = frontend.selectbox(key="sidebar_player_selector")
+    if name in selector.options:
+        selector.set_value(name)
+    else:
+        frontend.text_input(key="sidebar_new_player_name").set_value(name)
+        frontend.button(key="sidebar_add_player").click()
+    return frontend.run(timeout=20)
+
+
 def test_session_pages_accept_legacy_session_payload(streamlit_app, monkeypatch):
     from backend.app.api import main
 
@@ -160,8 +171,7 @@ def test_streamlit_coach_video_and_player_switch(streamlit_app):
     assert {"focus_id": saved_focus["id"], "kind": "completed"}.items() <= reports[-1].items()
     assert "Mark practice complete" not in {button.label for button in frontend.button}
 
-    player_widget = next(widget for widget in frontend.text_input if widget.label == "Player name")
-    player_widget.set_value("Another player").run(timeout=20)
+    use_player(frontend, "Another player")
     assert not frontend.exception
     assert frontend.session_state["messages"] == []
     assert frontend.session_state["coach_session"] is None
@@ -170,8 +180,7 @@ def test_streamlit_coach_video_and_player_switch(streamlit_app):
     assert client.get("/api/coach/memory", params={"player_name": "Another player"}).json()["focus"] is None
     assert len(frontend.chat_input) == 1
     assert not frontend.chat_message
-    player_widget = next(widget for widget in frontend.text_input if widget.label == "Player name")
-    player_widget.set_value("TestPlayer").run(timeout=20)
+    use_player(frontend, "TestPlayer")
     assert not frontend.exception
     assert client.get("/api/coach/memory", params={"player_name": "TestPlayer"}).json()["focus"] == saved_focus
 
@@ -213,7 +222,7 @@ def test_load_multi_attempt_recording_and_coach_without_manual_comparison(stream
         })
     session_id = save_recording(video, player, None, uuid4().hex, "session.mp4", analyses, {})
     frontend.run(timeout=20)
-    next(widget for widget in frontend.text_input if widget.label == "Player name").set_value(player).run(timeout=20)
+    use_player(frontend, player)
     frontend.button(key="nav_sessions").click().run(timeout=20)
     frontend.button(key=f"all_{session_id}").click().run(timeout=20)
     assert not frontend.exception
@@ -277,7 +286,7 @@ def test_upload_preview_and_named_session_redirect(streamlit_app, monkeypatch):
     frontend, client = streamlit_app
     frontend.run(timeout=20)
     player = "Upload " + uuid4().hex
-    frontend.text_input(key="player_selector").set_value(player).run(timeout=20)
+    use_player(frontend, player)
     next(button for button in frontend.button if button.label == "Upload video").click().run(timeout=20)
     assert frontend.title[0].value == "New practice recording"
     next(button for button in frontend.button if button.label == "Analyze recording").click().run(timeout=20)
@@ -337,7 +346,7 @@ def test_separate_clip_upload_opens_session_in_coaching_ui(streamlit_app, monkey
     monkeypatch.setattr(main, "start_job_thread", main.run_multi_shot_job)
     frontend, _ = streamlit_app
     frontend.run(timeout=20)
-    frontend.text_input(key="player_selector").set_value("Clip " + uuid4().hex).run(timeout=20)
+    use_player(frontend, "Clip " + uuid4().hex)
     next(button for button in frontend.button if button.label == "Upload video").click().run(timeout=20)
     frontend.file_uploader[0].set_value(("practice.mp4", b"practice video", "video/mp4"))
     frontend.radio[0].set_value("multi")
@@ -399,7 +408,7 @@ def test_coach_tools_empty_states_and_ask_error(streamlit_app, monkeypatch):
     frontend.query_params["page"] = "coach"
     frontend.run(timeout=20)
     player = "tabs_ui_" + uuid4().hex
-    next(widget for widget in frontend.text_input if widget.label == "Player name").set_value(player).run(timeout=20)
+    use_player(frontend, player)
     assert not frontend.exception
     assert any(element.value == "### Let’s work on your shot." for element in frontend.markdown)
     assert {"Analyze my shooting form", "Why am I missing shots?", "How am I improving?",
