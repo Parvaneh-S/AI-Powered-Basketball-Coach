@@ -18,10 +18,18 @@ def fetch_players():
     return response.json()
 
 
-def create_player(player_name):
-    response = requests.post(f"{API_URL}/api/players", json={"name": player_name}, timeout=30)
+def create_player(player_name, age=None, sex=None):
+    response = requests.post(f"{API_URL}/api/players", json={"name": player_name, "age": age, "sex": sex},
+                             timeout=30)
     response.raise_for_status()
     return response.json()["name"]
+
+
+def save_player_profile(player_name, age=None, sex=None):
+    response = requests.request("PUT", f"{player_url(player_name)}/profile", json={"age": age, "sex": sex},
+                                timeout=30)
+    response.raise_for_status()
+    return response.json()
 
 
 def fetch_player_history(player_name):

@@ -58,6 +58,9 @@ class Player(Base):
         Integer, primary_key=True
     )
     name: Mapped[str] = mapped_column(String(100))
+    # Optional; the coach uses them to tailor feedback when given.
+    age: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sex: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     sessions: Mapped[list["PracticeSession"]] = relationship(
         back_populates="player"
@@ -220,6 +223,23 @@ def ensure_session_columns():
 
 
 ensure_session_columns()
+
+
+def ensure_player_columns():
+    """Add the optional profile fields to databases made before they existed."""
+    with engine.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        schema = inspect(connection)
+        if not schema.has_table("players"):
+            return
+        columns = {column["name"] for column in schema.get_columns("players")}
+        if "age" not in columns:
+            connection.execute(text("ALTER TABLE players ADD COLUMN age INTEGER"))
+        if "sex" not in columns:
+            connection.execute(text("ALTER TABLE players ADD COLUMN sex VARCHAR(20)"))
+
+
+ensure_player_columns()
 
 
 if __name__ == "__main__":

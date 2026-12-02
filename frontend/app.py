@@ -15,6 +15,7 @@ from frontend.service import (
     fetch_recordings,
     fetch_sessions,
     player_url,
+    save_player_profile,
     remove_session,
     show_request_error,
     update_outcome,
@@ -78,29 +79,69 @@ def pick_player(key):
 
 
 def add_player(prefix):
-    key = f"{prefix}_new_player_name"
+    key = f"{prefix}_new_player"
     try:
-        name = create_player(st.session_state.get(key, ""))
+        name = create_player(st.session_state.get(f"{key}_name", ""),
+                             st.session_state.get(f"{key}_age"), st.session_state.get(f"{key}_sex") or None)
     except requests.RequestException as error:
         st.session_state.player_error = (prefix, error_text(error).removeprefix("API error: "))
         return
-    st.session_state[key] = ""
+    st.session_state[f"{key}_name"] = ""
+    st.session_state[f"{key}_age"] = None
+    st.session_state[f"{key}_sex"] = ""
     st.session_state.player_added = name
     change_player(name)
 
 
+def save_profile(prefix, key):
+    player = st.session_state.player_name
+    try:
+        save_player_profile(player, st.session_state[f"{key}_age"], st.session_state[f"{key}_sex"] or None)
+    except requests.RequestException as error:
+        st.session_state.player_error = (prefix, error_text(error).removeprefix("API error: "))
+        return
+    st.session_state.profile_saved = player
+
+
+SEXES = {"": "Prefer not to say", "female": "Female", "male": "Male"}
+PROFILE_HELP = ("Age and sex are optional. Sharing them helps the AI coach give more accurate feedback, "
+                "for example the right ball size, shooting range and practice load for you.")
+
+
+def profile_fields(key, age=None, sex=None):
+    st.number_input("Age (optional)", min_value=5, max_value=100, step=1, value=age, key=f"{key}_age",
+                    placeholder="Not given")
+    st.selectbox("Sex (optional)", list(SEXES), index=list(SEXES).index(sex or ""), format_func=SEXES.get,
+                 key=f"{key}_sex")
+
+
 def player_controls(players, prefix):
-    """Choose an existing player or add a new one. Each player's history and coaching stay separate."""
+    """Choose an existing player, add one or edit their profile. Each player's history and coaching stay separate."""
     current = st.session_state.player_name
+    names = [item["name"] for item in players]
     # A player opened from the address may not be saved yet; they are created on their first upload.
-    options = players if not current or current in players else [current, *players]
+    options = names if not current or current in names else [current, *names]
     if options:
         key = f"{prefix}_player_selector"
         st.session_state[key] = current if current in options else None
         st.selectbox("Player", options, key=key, on_change=pick_player, args=(key,),
                      placeholder="Choose a player")
+    if current:
+        saved = next((item for item in players if item["name"] == current), {})
+        age, sex = saved.get("age"), saved.get("sex")
+        # The key follows the saved values, so the form always opens with what is stored.
+        key = f"{prefix}_profile_{current}_{age}_{sex}"
+        with st.expander(f"{current}'s profile", icon=":material/badge:"):
+            with st.form(f"{key}_form", border=False):
+                profile_fields(key, age, sex)
+                st.caption(PROFILE_HELP)
+                st.form_submit_button("Save profile", key=f"{prefix}_save_profile", icon=":material/save:",
+                                      on_click=save_profile, args=(prefix, key))
     with st.form(f"{prefix}_new_player", border=False):
-        st.text_input("New player name", max_chars=100, key=f"{prefix}_new_player_name")
+        st.markdown("**Add a player**")
+        st.text_input("Name", max_chars=100, key=f"{prefix}_new_player_name")
+        profile_fields(f"{prefix}_new_player")
+        st.caption(PROFILE_HELP)
         st.form_submit_button("Add player", key=f"{prefix}_add_player", icon=":material/person_add:",
                               on_click=add_player, args=(prefix,))
     error = st.session_state.get("player_error")
@@ -112,8 +153,8 @@ def player_controls(players, prefix):
 @st.dialog("Players")
 def players_dialog(players):
     player_controls(players, "dialog")
-    # Close the dialog and reload the page for the newly selected player.
-    if st.session_state.pop("player_switched", False):
+    # Close the dialog and reload the page for the newly selected player or saved profile.
+    if st.session_state.pop("player_switched", False) or "profile_saved" in st.session_state:
         st.rerun()
 
 
@@ -486,15 +527,17 @@ def main():
     players = []
     if connected:
         try:
-            players = [item["name"] for item in fetch_players()]
+            players = fetch_players()
         except requests.RequestException as error:
             show_request_error(error)
         if st.session_state.player_name is None:
             # First visit: the demo player if present, otherwise the first saved player.
-            default = "TestPlayer" if "TestPlayer" in players else next(iter(players), "")
-            st.session_state.player_name = default
+            names = [item["name"] for item in players]
+            st.session_state.player_name = "TestPlayer" if "TestPlayer" in names else next(iter(names), "")
     if added := st.session_state.pop("player_added", None):
         st.toast(f"Added {added}. Their uploads and coaching are saved separately.", icon=":material/person_add:")
+    if saved := st.session_state.pop("profile_saved", None):
+        st.toast(f"Saved {saved}'s profile. The coach will use it in its next answers.", icon=":material/save:")
     with st.sidebar:
         st.subheader("Players")
         if connected:

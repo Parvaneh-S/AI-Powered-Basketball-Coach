@@ -23,6 +23,7 @@ from backend.app.agent.retrieval import CoachingTools
 from backend.app.agent.session_analysis import representative_pair
 from backend.app.agent.annotations import Focus
 from backend.app.agent.video import angle_file, video_source
+from backend.app.database.players import player_profile
 
 PHASES = {
     "knees": ("knee_dip", "knee_extension"), "stance": ("preparation",),
@@ -155,6 +156,8 @@ def inferred_intent(question):
 class EvidenceContext:
     def __init__(self, player, question, selected, comparison, history, memory, *, shots=None, session_id=None):
         self.tools = CoachingTools(player, selected, shots=shots, session_id=session_id)
+        # Age and sex the player chose to share; only the fields they filled in.
+        self.player_profile = {key: value for key, value in player_profile(player).items() if value is not None}
         self.session = self.tools.session_summary() if self.tools.session_id is not None else None
         self.session_pattern_id = None
         self.pattern_frames = {}
@@ -1012,7 +1015,7 @@ class EvidenceContext:
             reports = [{**item, "text": item["text"][:260], "provenance": "player report"}
                        for item in self.memory["reports"] if item["focus_id"] == focus["id"]][-3:]
         return {"goal": self.memory["goal"], "experience": self.memory["experience"],
-                "preferences": self.memory.get("preferences", {}), "focus": details,
+                **self.player_profile, "preferences": self.memory.get("preferences", {}), "focus": details,
                 "recommendations": [{"id": details["id"], "title": details["title"]}] if details else [],
                 "reports": reports}
 

@@ -24,7 +24,7 @@ def test_create_player_before_first_upload():
     assert response.status_code == 201
     assert response.json() == {"name": name}
     listed = next(item for item in client.get("/api/players").json() if item["name"] == name)
-    assert listed == {"name": name, "session_count": 0, "shot_count": 0}
+    assert listed == {"name": name, "age": None, "sex": None, "session_count": 0, "shot_count": 0}
     assert client.get(f"/api/players/{name}/sessions").json() == []
 
 
@@ -46,6 +46,39 @@ def test_each_player_only_sees_their_own_sessions():
     assert [item["session_id"] for item in client.get(f"/api/players/{first}/sessions").json()] == [session_id]
     assert client.get(f"/api/players/{second}/sessions").json() == []
     assert client.delete(f"/api/players/{second}/sessions/{session_id}").status_code == 404
+
+
+def test_profile_is_optional_and_validated():
+    name = "Profile " + uuid4().hex
+    assert client.post("/api/players", json={"name": name, "age": 16, "sex": "Female"}).status_code == 201
+    assert client.get(f"/api/players/{name}/profile").json() == {"age": 16, "sex": "female"}
+    listed = next(item for item in client.get("/api/players").json() if item["name"] == name)
+    assert (listed["age"], listed["sex"]) == (16, "female")
+
+    assert client.put(f"/api/players/{name}/profile", json={"age": None, "sex": "male"}).json() == {
+        "age": None, "sex": "male"}
+    assert client.put(f"/api/players/{name}/profile", json={"age": 3}).status_code == 400
+    assert client.put(f"/api/players/{name}/profile", json={"sex": "unknown"}).status_code == 400
+    assert client.post("/api/players", json={"name": "Old " + uuid4().hex, "age": 101}).status_code == 400
+
+    unknown = "Unsaved " + uuid4().hex
+    assert client.get(f"/api/players/{unknown}/profile").json() == {"age": None, "sex": None}
+
+
+def test_coach_receives_age_and_sex_only_when_given():
+    from backend.app.agent.context import EvidenceContext
+    from backend.app.agent.memory import empty_memory
+
+    shared, private = "Shared " + uuid4().hex, "Private " + uuid4().hex
+    client.post("/api/players", json={"name": shared, "age": 14, "sex": "male"})
+    client.post("/api/players", json={"name": private})
+
+    def player_context(name):
+        return EvidenceContext(name, "How can I improve my shot?", None, (), [], empty_memory()).prompt_memory()
+
+    context = player_context(shared)
+    assert (context["age"], context["sex"]) == (14, "male")
+    assert "age" not in player_context(private) and "sex" not in player_context(private)
 
 
 def test_add_player_in_app_switches_to_them(streamlit_app):  # noqa: F811
@@ -70,3 +103,30 @@ def test_add_player_in_app_switches_to_them(streamlit_app):  # noqa: F811
     use_player(frontend, "TestPlayer")
     assert frontend.session_state["player_name"] == "TestPlayer"
     assert not any("Your practice sessions will appear here" in item.value for item in frontend.info)
+
+
+def test_add_player_with_profile_and_edit_it_in_app(streamlit_app):  # noqa: F811
+    frontend, client = streamlit_app
+    frontend.run(timeout=20)
+    assert any("helps the AI coach give more accurate feedback" in item.value for item in frontend.caption)
+
+    name = "Profiled " + uuid4().hex
+    frontend.text_input(key="sidebar_new_player_name").set_value(name)
+    frontend.number_input(key="sidebar_new_player_age").set_value(17)
+    frontend.selectbox(key="sidebar_new_player_sex").set_value("female")
+    frontend.button(key="sidebar_add_player").click().run(timeout=20)
+    assert not frontend.exception
+    assert frontend.session_state["player_name"] == name
+    assert client.get(f"/api/players/{name}/profile").json() == {"age": 17, "sex": "female"}
+    # The add form is cleared for the next player.
+    assert frontend.number_input(key="sidebar_new_player_age").value is None
+    assert frontend.selectbox(key="sidebar_new_player_sex").value == ""
+
+    key = f"sidebar_profile_{name}_17_female"
+    assert frontend.number_input(key=f"{key}_age").value == 17
+    frontend.number_input(key=f"{key}_age").set_value(18)
+    frontend.selectbox(key=f"{key}_sex").set_value("")
+    frontend.button(key="sidebar_save_profile").click().run(timeout=20)
+    assert not frontend.exception
+    assert client.get(f"/api/players/{name}/profile").json() == {"age": 18, "sex": None}
+    assert frontend.number_input(key=f"sidebar_profile_{name}_18_None_age").value == 18

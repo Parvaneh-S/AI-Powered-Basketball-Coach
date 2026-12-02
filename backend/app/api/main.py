@@ -23,6 +23,8 @@ from backend.app.database.players import (
     PlayerExistsError,
     create_player,
     list_players,
+    player_profile,
+    update_profile,
 )
 from backend.app.database.sessions import (
     InvalidSessionError,
@@ -541,13 +543,19 @@ def get_job(job_id: str):
         return dict(job)
 
 
-class NewPlayer(BaseModel):
+class PlayerProfile(BaseModel):
+    # Optional; the coach uses them to tailor feedback when given.
+    age: int | None = None
+    sex: str | None = Field(default=None, max_length=20)
+
+
+class NewPlayer(PlayerProfile):
     name: str = Field(max_length=200)
 
 
 @app.get("/api/players")
 def get_players():
-    """Every player on this machine, with session and attempt counts."""
+    """Every player on this machine, with their profile and session and attempt counts."""
     return list_players()
 
 
@@ -555,9 +563,23 @@ def get_players():
 def add_player(player: NewPlayer):
     """Create a player before their first upload. Names are unique ignoring case."""
     try:
-        return {"name": create_player(player.name)}
+        return {"name": create_player(player.name, player.age, player.sex)}
     except PlayerExistsError as error:
         raise HTTPException(status_code=409, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.get("/api/players/{player_name}/profile")
+def get_player_profile(player_name: str):
+    return player_profile(player_name.strip())
+
+
+@app.put("/api/players/{player_name}/profile")
+def put_player_profile(player_name: str, profile: PlayerProfile):
+    """Save the player's age and sex; null clears a field."""
+    try:
+        return update_profile(player_name.strip(), profile.age, profile.sex)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 

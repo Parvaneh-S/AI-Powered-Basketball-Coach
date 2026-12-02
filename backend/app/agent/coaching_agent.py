@@ -145,8 +145,19 @@ shooting a few from closer in, then from the usual spot, and comparing where the
 """
 
 
-def coaching_instructions(settings):
-    return SYSTEM_INSTRUCTION + (GEMINI_STYLE if settings.name == "gemini" else "")
+# Sent only when the player shared their age or sex, so other requests stay the same size.
+PROFILE_GUIDANCE = """
+player_context includes the player's age and/or sex, which they chose to share. Use them only where they
+change the advice: ball size for youth and women's play, range and load for a young player still growing
+(form before distance, lighter practice doses), recovery and joint load for an older player. They never
+outweigh this player's measurements, and never assume skill, strength or ambition from them. Don't
+mention them when they don't change the answer.
+"""
+
+
+def coaching_instructions(settings, player_profile=None):
+    return (SYSTEM_INSTRUCTION + (PROFILE_GUIDANCE if player_profile else "")
+            + (GEMINI_STYLE if settings.name == "gemini" else ""))
 
 
 
@@ -312,7 +323,7 @@ def select_answer(client, settings, ctx, history, multimodal, trace):
     while True:
         available = tools if tool_rounds < MAX_TOOL_ROUNDS and not repaired else {}
         trace.provider_stage = "repair_generation" if repaired else "generation"
-        output = client.respond(model=settings.model, instructions=coaching_instructions(settings),
+        output = client.respond(model=settings.model, instructions=coaching_instructions(settings, ctx.player_profile),
                                 inputs=inputs, schema=schema, tools=list(available.values()))
         calls = [item for item in output if item["type"] == "function_call"]
         if calls:

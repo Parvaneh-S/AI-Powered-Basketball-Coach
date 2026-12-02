@@ -96,6 +96,8 @@ Then open http://localhost:8501. To check the backend on its own, open http://12
 
 The app opens on the demo player `TestPlayer`. To add your own players, choose **Change player** at the bottom of the navigation rail, **Switch or add player** on the Home page, or open the sidebar. Type a name and choose **Add player**. The same controls let you switch between players.
 
+A player can also have an **age** and **sex**. Both are optional: set them when adding the player, or later under **<name>'s profile** in the same place. When given, they are sent to the AI coach with each question so it can tailor feedback where they matter (for example ball size, shooting range and practice load for a young player, or recovery for an older one). The coach is told never to assume skill or strength from them, and the player's own measurements always come first.
+
 Each player has their own practice sessions, recordings, shot history, form profile and coaching record (goal, practice plan and feedback). Uploads are saved under the player who is selected, and the AI coach only uses that player's data. Names are unique ignoring case, so `alice` cannot be added next to `Alice`.
 
 ## Recording tips
