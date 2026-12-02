@@ -23,16 +23,15 @@ FastAPI backend (backend/app/api/main.py)
    │     8. Combined analysis                  ─► outputs/<video_id>/shot_analysis.json
    │     9. Save to SQLite                     ─► data/shotcoach.db
    │
-   ├─ Several shots (separate clips) ─► background job with progress
-   │     Find shots with MediaPipe, cut clips and run the one-shot pipeline on each.
-   ├─ Upload a practice video with several shots
-   │     ─► background job (backend/app/pipeline/multi_shot_pipeline.py)
+   ├─ Multi-shot (practice video) ─► background job with progress
+   │     (backend/app/pipeline/multi_shot_pipeline.py)
    │        convert to 30 fps / 1080p ─► find every shot (ball reaching the hoop)
    │        ─► cut one clip per shot ─► steps 0–9 for each clip,
    │           all shots saved in one practice session
    │
-   ├─ Full recording with session coaching ─► scan the continuous recording
+   ├─ Full recording with session coaching (backend only, hidden in the app)
    │     Combine pose and ball motion to measure attempts at their original timestamps.
+   │     Endpoint: POST /api/recordings/upload
    │
    └─ Ask the coach ─► Coaching engine (backend/app/agent/coaching_agent.py)
          tools: shot analysis, player history, shot comparison,
@@ -95,8 +94,8 @@ Then open http://localhost:8501. To check the backend on its own, open http://12
 
 ## Recording tips
 
-- Upload **one free throw**, or a **practice video with several free throws** (choose "Several shots" in the app). In a practice video every shot is found automatically (each time the ball reaches the hoop, including shots taken straight after each other), cut into its own clip and analysed. This takes several minutes for a long video.
-- Choose the matching option: a video with several shots uploaded as "One shot", or a video with one shot uploaded as "Several shots", is refused with a message.
+- Upload **one free throw** ("One shot"), or a **practice video with several free throws** ("Multi-shot (practice video)"). No mode is preselected; choose one before analysing. In a practice video every shot is found automatically (each time the ball reaches the hoop, including shots taken straight after each other), cut into its own clip and analysed. This takes several minutes for a long video.
+- Choose the matching option: a video with several shots uploaded as "One shot", or a video with one shot uploaded as "Multi-shot", is refused with a message.
 - Only one video is analysed at a time; uploads are refused until the current analysis has finished.
 - Film from the **side**, with the player's **whole body and the hoop** in the picture for the whole shot.
 - A **steady camera** (tripod or a fixed stand) gives the most reliable results. A handheld camera is supported, but sudden zooms can make the made/missed result `unknown`.
@@ -112,7 +111,14 @@ The shot outcome is decided from the ball's path and the rim position in 2D:
 - **missed**: the ball comes down clearly beside the rim.
 - **unknown**: the app is not sure, for example when the ball falls just in front of the rim, which looks like a make from the side.
 
-The app prefers `unknown` over a wrong guess. Set the result yourself with the ✅ Made / ❌ Missed buttons; a manual label always overrides the automatic one. The personal form profile only uses shots labelled made or missed.
+The app prefers `unknown` over a wrong guess. Set the result yourself in **Attempt details** on the session page:
+
+- **Made** / **Missed** save your label with one click. The box shows the current result and who set it, e.g. "Current: missed (detector)" or "Current: made (set by you)".
+- **Return to automatic** (shown only after you set a label) goes back to the detector's result.
+
+A manual label always overrides the automatic one and is kept until you change it; restarting the app does not reset it. Unknown shots are left out of every made-versus-missed comparison, so label them first. Detector labels are used too, but repeated patterns across sessions and side-by-side make/miss pictures in the coach only use shots you labelled yourself, so confirming correct detector labels (pressing the matching button) also improves the feedback.
+
+Each player's sessions are numbered from 1 (Session 1, 2, ...), and the shots in a session are listed in the order they were saved.
 
 ## Running the tests
 
@@ -153,10 +159,12 @@ On first run, if `data/shotcoach.db` does not exist, the app creates it by copyi
 
 To share real recorded data with the team, use a private shared folder for the videos instead of git.
 
+Made/missed labels are stored in your live database only. They are not shared through git, so a teammate who uploads the same videos starts with the detector's results.
+
 ## Privacy
 
 - **Roboflow:** for each analysed shot, **one frame** is sent to Roboflow's hosted model to find the hoop (a practice video sends one more frame to find its shots, so a video with 20 shots sends 21 frames). Everything else (pose, ball, hoop tracking) runs on your computer.
-- **Gemini:** when you ask the coach a question, the question and the player's measurements, history and form profile are sent to Google's Gemini API.
+- **Gemini:** when you ask the coach a question, the question and the player's measurements, history and form profile are sent to Google's Gemini API. The coach can also send **still frames** from the player's shots (resized pictures of key moments such as the release; never whole videos) so it can look at the form. With `SHOTCOACH_PROVIDER=openai` the same goes to OpenAI instead.
 - **Uploaded videos** are stored on your computer in `data/uploads/` and are not deleted automatically. They are never committed to git.
 - Only record and upload other people with their **consent**, and upload each player under their own name.
 
