@@ -233,7 +233,8 @@ def test_progress_is_rendered_inside_the_coaching_reply():
     assert not frontend.exception
     assert any("8 makes / 10 player-confirmed outcomes" == item.value for item in frontend.markdown)
     assert any("Measured phase · estimated release" == item.value for item in frontend.caption)
-    assert any("Intervening session reviewed · 2" == item.value for item in frontend.caption)
+    # No session numbers are loaded in this fixture, so the count is shown, never the database id.
+    assert any("Intervening session reviewed · 1 session" == item.value for item in frontend.caption)
 
 
 def first_packet(client):

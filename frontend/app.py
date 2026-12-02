@@ -68,7 +68,13 @@ def change_player():
 
 
 def session_name(session):
-    return session.get("name") or f"Practice session {session['session_id']}"
+    if session.get("name"):
+        return session["name"]
+    # The player's own numbering (1, 2, ...), never the database id.
+    number = session.get("session_number")
+    if number is None:
+        number = st.session_state.get("session_numbers", {}).get(session["session_id"])
+    return f"Practice session {number}" if number is not None else "Practice session"
 
 
 def date_label(session):

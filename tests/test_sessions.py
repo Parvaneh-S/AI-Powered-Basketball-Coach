@@ -45,3 +45,26 @@ def test_session_numbers_count_per_player():
     ids = [s["session_id"] for s in list_player_sessions("NumberingA")]
     ids += [s["session_id"] for s in list_player_sessions("NumberingB")]
     assert len(set(ids)) == 5
+
+
+def test_shots_in_a_session_are_listed_in_upload_order():
+    from backend.app.database.models import Shot
+    from backend.app.database.recordings import list_recordings
+
+    add_player_with_sessions("OrderingA", 1)
+    session_id = list_player_sessions("OrderingA")[0]["session_id"]
+    start = datetime.now(timezone.utc)
+
+    # Saved as shot 1, 2, 3 with ids chosen so that sorting by
+    # id would give a different (wrong) order.
+    with SessionLocal.begin() as db:
+        for number, video_id in enumerate(("shot_ccc", "shot_aaa", "shot_bbb"), start=1):
+            db.add(Shot(
+                session_id=session_id, shot_id=f"order_{video_id}", video_id=video_id,
+                outcome="unknown", outcome_source="auto", analysis_json="{}",
+                original_filename=f"practice.mov (shot {number}, 0:0{number})",
+                uploaded_at=start + timedelta(seconds=number),
+            ))
+
+    names = [row["name"] for row in list_recordings("OrderingA")]
+    assert names == [f"practice.mov (shot {n}, 0:0{n})" for n in (1, 2, 3)]

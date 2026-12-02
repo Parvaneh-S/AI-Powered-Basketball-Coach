@@ -80,13 +80,27 @@ def list_recordings(player_name):
             Shot, (Shot.session_id == Recording.session_id) & (Shot.video_id == Recording.video_id)
         ).where(Player.name == player_name).group_by(Recording.video_id)).all()
         legacy = db.execute(select(Shot.video_id, Shot.session_id, func.count(Shot.id),
-                                   func.max(Shot.original_filename)).join(PracticeSession).join(Player).where(
+                                   func.max(Shot.original_filename), func.min(Shot.uploaded_at),
+                                   func.min(Shot.id)).join(PracticeSession).join(Player).where(
             Player.name == player_name,
         ).group_by(Shot.video_id, Shot.session_id)).all()
+    first_shot = {video_id: shot_id for video_id, _, _, _, _, shot_id in legacy}
     recordings = {row.video_id: {"video_id": row.video_id, "session_id": row.session_id,
-                                 "shot_count": count, "name": row.original_filename}
+                                 "shot_count": count, "name": row.original_filename,
+                                 "uploaded_at": row.uploaded_at}
                   for row, count in current}
-    for video_id, session_id, count, filename in legacy:
+    for video_id, session_id, count, filename, uploaded_at, _ in legacy:
         recordings.setdefault(video_id, {"video_id": video_id, "session_id": session_id,
-                                         "shot_count": count, "name": filename})
-    return sorted(recordings.values(), key=lambda row: (row["session_id"], row["video_id"]), reverse=True)
+                                         "shot_count": count, "name": filename,
+                                         "uploaded_at": uploaded_at})
+
+    def upload_order(row):
+        # Oldest first, so the shots of a practice video appear as shot 1, 2, 3, ...
+        # The first saved shot id breaks ties (shots saved in the same second).
+        uploaded = row.pop("uploaded_at")
+        return (uploaded is None, uploaded.isoformat() if uploaded else "",
+                first_shot.get(row["video_id"], 0))
+
+    ordered = sorted(recordings.values(), key=upload_order)
+    # Sessions stay newest first; within a session the upload order is kept.
+    return sorted(ordered, key=lambda row: row["session_id"], reverse=True)

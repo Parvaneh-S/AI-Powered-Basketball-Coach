@@ -6,6 +6,8 @@ from urllib.parse import urlencode
 import requests
 import streamlit as st
 
+from frontend.service import session_label
+
 PHASE_LABELS = {"preparation": "Preparation", "release": "Estimated release",
                 "follow_through": "Early follow-through", "landing": "Landing",
                 "knee_dip": "Deepest knee bend", "knee_max": "Straightest knee position",
@@ -73,7 +75,7 @@ def render_frame(api_url, player, ref, key, multiple_videos):
     st.caption(f"{label} · {phase} · {ref['timestamp_s']:.3f} s")
     if multiple_videos:
         session = ref.get("session_id")
-        st.caption(f"Session {session} · {ref['video_id']}" if session is not None else ref["video_id"])
+        st.caption(f"{session_label(session)} · {ref['video_id']}" if session is not None else ref["video_id"])
     if annotation := ref.get("annotation"):
         marks = annotation["marks"]
         if annotation["angle_deg"] is not None:
@@ -107,9 +109,9 @@ def render_progress(progress):
         sample = progress[side]
         with column:
             session_id = progress.get(f"{side}_session_id") or sample.get("session_id")
-            session_label = sample.get("session_name") or (f"Session {session_id}" if session_id else None)
-            st.markdown(f"**{session_label or title}**")
-            if session_label:
+            heading = sample.get("session_name") or session_label(session_id, default=None)
+            st.markdown(f"**{heading or title}**")
+            if heading:
                 st.caption(title)
             if "manual_made" in sample:
                 if sample["manual_labels"]:
@@ -137,7 +139,10 @@ def render_progress(progress):
         if direction:
             st.caption(f"{label} · {direction}")
     if progress.get("intermediate"):
-        reviewed = ", ".join(str(sample["session_id"]) for sample in progress["intermediate"])
+        samples = progress["intermediate"]
+        labels = [session_label(sample["session_id"], default=None) for sample in samples]
+        # The player's own session numbers; never the database id.
+        reviewed = ", ".join(labels) if all(labels) else f"{len(samples)} session{'s' * (len(samples) > 1)}"
         st.caption(f"Intervening session reviewed · {reviewed}")
     if progress.get("completed") or progress.get("player_reported_effect"):
         st.markdown("**Player-reported**")

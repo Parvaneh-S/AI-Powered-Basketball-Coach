@@ -34,7 +34,20 @@ def fetch_sessions(player_name):
         timeout=30,
     )
     response.raise_for_status()
-    return response.json()
+    sessions = response.json()
+    # Remember each session's per-player number (1, 2, ...) so every
+    # screen can show it instead of the internal database id.
+    st.session_state["session_numbers"] = {
+        item["session_id"]: item["session_number"] for item in sessions
+        if "session_number" in item
+    }
+    return sessions
+
+
+def session_label(session_id, default="Session"):
+    """'Session 2' for the player's own numbering; never the database id."""
+    number = st.session_state.get("session_numbers", {}).get(session_id)
+    return f"Session {number}" if number is not None else default
 
 
 def fetch_session_summary(player_name, session_id):

@@ -195,7 +195,8 @@ def test_load_multi_attempt_recording_and_coach_without_manual_comparison(stream
     frontend.button(key="nav_progress").click().run(timeout=20)
     assert not frontend.chat_input
     assert frontend.dataframe[0].value.iloc[0].to_dict() == {
-        "Session": f"Practice session {session_id}",
+        # The player's own session number, not the database id.
+        "Session": "Practice session 1",
         "Date": client.get(f"/api/players/{player}/sessions").json()[0]["date"],
         "Attempts": 20, "Makes": 10, "Misses": 8, "Unknown": 2, "Accuracy": "55.6%",
     }

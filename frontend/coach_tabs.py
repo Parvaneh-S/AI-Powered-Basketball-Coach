@@ -12,7 +12,7 @@ import streamlit as st
 
 from frontend.coaching import frame_image, memory_request, render_progress, render_response
 from frontend.service import (API_URL, ask_coach, error_text, fetch_recordings, fetch_session_summary,
-                              show_request_error)
+                              session_label, show_request_error)
 
 PANELS = {"practice": "coach_practice", "progress": "coach_progress", "compare": "coach_compare"}
 SUGGESTIONS = (
@@ -204,7 +204,7 @@ def render_context(player, session, recordings, sessions):
         count = recording["shot_count"]
         scope = attempt_label(attempt) if attempt else (f"{attempt_count(count)} · All attempts" if count > 1 else "Single shot")
         title = short_name(recording)
-        summary = f"{names.get(recording['session_id'], 'Session ' + str(recording['session_id']))} · {scope}"
+        summary = f"{names.get(recording['session_id'], session_label(recording['session_id']))} · {scope}"
     elif session:
         title = session_title(session)
         summary = f"{attempt_count(session['shot_count'])} · Whole session"
@@ -468,7 +468,11 @@ def render_reset(player):
 # ---------------------------------------------------------------- Progress tab
 
 def session_title(session):
-    return session.get("name") or f"Session {session['session_number'] if 'session_number' in session else session['session_id']}"
+    if session.get("name"):
+        return session["name"]
+    if "session_number" in session:
+        return f"Session {session['session_number']}"
+    return session_label(session["session_id"])
 
 
 def render_progress_tab(player, sessions, memory):
