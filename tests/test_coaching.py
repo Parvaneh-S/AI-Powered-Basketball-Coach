@@ -584,7 +584,8 @@ def test_saved_follow_up_keeps_the_initial_request_compact():
     packet = json.loads(json.loads(request)["input"][0]["content"][0]["text"])
     assert packet["conversation"] == case["history_passed_to_playground"]
     assert packet["player_context"]["focus"] and packet["visual_mode"] == "references_only"
-    assert len(request) < 30_000 and "numeric_facts" not in packet
+    # 31,500: the form profile also sends its consistency and miss-direction findings.
+    assert len(request) < 31_500 and "numeric_facts" not in packet
     assert not any("drills" in entry for entry in packet["knowledge"].values())
     assert result.provenance["source"] == "openai_authored"
 

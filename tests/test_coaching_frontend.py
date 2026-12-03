@@ -524,3 +524,46 @@ def test_saved_practice_plan_keeps_its_own_instructions_without_the_chat(streaml
     assert plan["practice_evaluation"] in shown
     assert not any("Ask your coach how to tell this practice is working" in value for value in shown)
     assert any(element.value == "2 sets × 5 reps · 180 seconds including resets" for element in frontend.caption)
+
+
+def progress_sessions():
+    # Newest first, as the sessions endpoint returns them.
+    return [
+        {"session_id": 3, "session_number": 3, "date": "2026-11-20", "shot_count": 1, "made": 1, "missed": 0,
+         "unknown": 0, "accuracy_pct": 100.0},
+        {"session_id": 2, "session_number": 2, "date": "2026-11-10", "shot_count": 10, "made": 6, "missed": 4,
+         "unknown": 0, "accuracy_pct": 60.0},
+        {"session_id": 1, "session_number": 1, "date": "2026-11-01", "shot_count": 10, "made": 3, "missed": 6,
+         "unknown": 1, "accuracy_pct": 33.3},
+    ]
+
+
+def test_accuracy_chart_reads_oldest_to_newest_with_one_label_and_the_overall_rate():
+    from frontend.coach_tabs import accuracy_chart, chartable_sessions
+
+    charted = chartable_sessions(list(reversed(progress_sessions())))
+    assert [item["session_number"] for item in charted] == [1, 2]  # the one-shot session is left out
+
+    spec = accuracy_chart(charted).to_dict()
+    rows = next(layer["data"]["values"] for layer in spec["layer"] if "values" in layer.get("data", {})
+                and "Session" in layer["data"]["values"][0])
+    assert [(row["Session"], row["Made"], row["Known"], row["Latest"]) for row in rows] == [
+        ("Session 1", 3, 9, False), ("Session 2", 6, 10, True)]
+    texts = [layer["encoding"]["text"] for layer in spec["layer"] if "text" in layer.get("encoding", {})]
+    assert {"value": "Overall 47%"} in texts  # 9 made of 19 known outcomes
+    assert any(layer.get("transform") == [{"filter": "datum.Latest"}] for layer in spec["layer"])
+    assert spec["params"][0]["select"]["on"] == "pointerover"  # the hover crosshair and tooltip
+
+
+def test_progress_page_draws_the_accuracy_chart_under_the_table(streamlit_app, monkeypatch):
+    frontend, _ = streamlit_app
+    monkeypatch.setattr("frontend.service.fetch_sessions", lambda player: progress_sessions())
+    frontend.run(timeout=20)
+    use_player(frontend, "TestPlayer")
+    frontend.button(key="nav_progress").click().run(timeout=20)
+
+    assert not frontend.exception
+    headings = [element.value for element in frontend.subheader]
+    assert headings.index("Session history") < headings.index("Accuracy over time")
+    assert len(frontend.get("vega_lite_chart")) == 1
+    assert any("1 session has fewer than 3 known outcomes" in element.value for element in frontend.caption)

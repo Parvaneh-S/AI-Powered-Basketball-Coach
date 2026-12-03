@@ -127,7 +127,7 @@ KNOWLEDGE = {
         "When a painful movement needs qualified assessment.",
         "Keep-your-routine set", "Take a set with your usual shot from your usual distance.",
         "Compare outcome counts and repeatability across comparable sets.", SPORT),
-    "recording": entry("Recording quality", "recording camera tracking coverage missing video angle side view quality",
+    "recording": entry("Recording quality", "recording camera tracking coverage video angle side view quality",
         "A steady side view with the whole body visible makes pose review easier.",
         "Place the camera on a steady support and keep your feet, shooting hand and hoop in frame.",
         "Reduce occlusion and make clips easier to compare.", "When clips are hard to interpret or compare.",

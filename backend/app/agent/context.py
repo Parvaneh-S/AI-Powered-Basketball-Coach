@@ -5,6 +5,8 @@ import hashlib
 import json
 import re
 from functools import cached_property
+from math import comb
+from statistics import median
 
 from backend.app.agent.evidence import FORM_FIELDS, LIMITATIONS, MEASUREMENTS, ROOT, VIDEO_ID, comparable, number, shot_evidence
 from backend.app.agent.knowledge import (
@@ -559,6 +561,11 @@ class EvidenceContext:
                 "shot", "explain_miss", "practice", "compare",
             ):
                 self.prepare_representative_comparison()
+        if (self.intent in ("explain_miss", "shot", "practice") and self.tools.shots and not self.requested_pair
+                and not self.session_pair and not self.visual_outcome_pair):
+            self.add_miss_tendency()
+            if self.profile is None:
+                self.retrieve_profile()
         if self.intent == "strengths":
             for observation in self.supported_strengths():
                 key = observation.evidence_ids[0]
@@ -627,8 +634,6 @@ class EvidenceContext:
             candidates = self.tools.shots if self.visual_across_sessions else (
                 self.tools.recording_shots or self.tools.session_shots or self.tools.shots
             )
-        if self.visual_outcome_pair:
-            candidates = [shot for shot in candidates if shot.outcome_source == "manual"]
         sources = {video_id: video_source(video_id) for video_id in {shot.video_id for shot in candidates}}
         candidates = [shot for shot in candidates if (source := sources[shot.video_id])
                       and (not focus or source[0] != "annotated video")]
@@ -693,20 +698,67 @@ class EvidenceContext:
                 f"of {len(misses)} attempts labelled missed. That describes the flight we could observe.")
         self.observations[key] = Observation(text=text, evidence_ids=[key], technical={
             "session_id": self.tools.session_id, "shot_ids": supported, "sample_shots": len(supported),
-            "labelled_misses": len(misses), "provenance": "experimental 2D rim crossing detector",
+            "labelled_misses": len(misses), "provenance": "2D rim crossing detector",
         })
         self.observation_topics[key] = "distance"
+
+    def add_miss_tendency(self):
+        """Where this player's misses come down relative to the rim centre, when one side clearly dominates.
+
+        Scope: the selected session, otherwise all of the player's shots. A one-sided count is
+        reported only when a sign test says it is unlikely to be chance (p < 0.05).
+        """
+        scope = self.tools.session_shots if self.tools.session_id is not None else self.tools.shots
+        sides, views, offsets = [], [], {"made": [], "missed": []}
+        for shot in scope:
+            if shot.outcome not in ("made", "missed"):
+                continue
+            geometry = shot_evidence(shot)["ball_flight"].get("path_relative_to_rim") or {}
+            if number(geometry.get("crossing_offset_rim_widths")):
+                offsets[shot.outcome].append(geometry["crossing_offset_rim_widths"])
+            if shot.outcome == "missed" and geometry.get("crossing_side_along_travel"):
+                sides.append(geometry["crossing_side_along_travel"])
+                views.append(geometry.get("camera_view_estimate"))
+        if len(sides) < 5:
+            return
+        before = sides.count("before_rim_centre")
+        dominant = max(before, len(sides) - before)
+        # Two-sided sign test: chance of a split at least this uneven if either side were equally likely.
+        p_value = min(1.0, 2 * sum(comb(len(sides), k) for k in range(dominant, len(sides) + 1)) / 2 ** len(sides))
+        if p_value >= 0.05:
+            return
+        short = before == dominant
+        side_on = views.count("side_on_likely") >= len(views) / 2
+        meaning = ("short" if short else "long") if side_on else (
+            f"most likely {'short' if short else 'long'}, though the camera angle cannot fully confirm it")
+        where = "before reaching the rim centre" if short else "past the rim centre"
+        key = (f"session:{self.tools.session_id}:miss_tendency" if self.tools.session_id is not None
+               else "practice:miss_tendency")
+        self.observations[key] = Observation(
+            text=(f"On {dominant} of {len(sides)} misses the ball came down {where} in the video: "
+                  f"{meaning}."),
+            evidence_ids=[key],
+            technical={"misses_with_direction": len(sides), "dominant_count": dominant,
+                       "dominant_side": "before_rim_centre" if short else "beyond_rim_centre",
+                       "camera_view": "side_on_likely" if side_on else "unclear", "p_value": round(p_value, 4),
+                       **{f"median_offset_rim_widths_{outcome}": round(median(values), 2)
+                          for outcome, values in offsets.items() if values},
+                       "provenance": "2D rim crossing detector"},
+        )
+        topic = ("short_miss" if short else "long_miss") if side_on else "distance"
+        self.observation_topics[key] = topic
+        self.add_knowledge(topic)
 
     def add_outcome(self, evidence):
         key = evidence["id"] + ":outcome"
         outcome = evidence["outcome"]
         label = evidence["outcome_source"]
         if outcome == "unknown":
-            text = "The result of this shot is unconfirmed."
+            text = "The result of this shot is unknown."
         elif label == "player label":
             text = f"You recorded this shot as {outcome}."
         else:
-            text = f"The ball tracker estimates this shot was {outcome}."
+            text = f"This shot was {outcome}."
         geometry = evidence.get("ball_flight", {}).get("path_relative_to_rim") or {}
         if outcome == "missed" and geometry.get("interpretation"):
             text += " " + geometry["interpretation"]
@@ -794,11 +846,67 @@ class EvidenceContext:
             self.observations[key] = Observation(text=text, evidence_ids=[key], technical={
                 **result, "field": field, "unit": MEASUREMENTS[field]["unit"],
                 "conditions": self.profile["conditions"], "provenance": self.profile["provenance"],
-                "auto_label_count": self.profile["auto_label_count"],
             })
             self.observation_topics[key] = METRIC_GUIDANCE[field]
             self.add_knowledge(METRIC_GUIDANCE[field])
+        self.add_profile_findings()
         return self.profile_summary()
+
+    def add_profile_findings(self):
+        """Observations for the consistency and miss-direction findings of the current profile."""
+        def fingerprint(*parts):
+            return hashlib.sha256(json.dumps(
+                [self.tools.player, self.tools.session_id, self.profile.get("conditions"), *parts], sort_keys=True,
+            ).encode()).hexdigest()[:16]
+
+        consistency = self.profile.get("consistency") or {}
+        if consistency.get("result") == "misses_further_from_makes":
+            key = f"consistency:{fingerprint(consistency)}"
+            names = [MEASUREMENTS[field]["name"].lower() for field in consistency["largest_deviation_features"]]
+            strays = f", mostly in {' and '.join(names)}" if names else ""
+            self.observations[key] = Observation(
+                text=(f"Your misses strayed further from your usual make motion than your makes did{strays} "
+                      f"({consistency['n_made']} makes and {consistency['n_missed']} misses with usable measurements)."),
+                evidence_ids=[key],
+                technical={**consistency, "conditions": self.profile.get("conditions"),
+                           "provenance": self.profile.get("provenance")},
+            )
+            self.observation_topics[key] = "routine"
+            self.add_knowledge("routine")
+
+        for lead in self.profile.get("early_leads", ()):
+            field = lead["field"]
+            key = f"early_lead:{field}:{fingerprint(lead)}"
+            lean = "more" if lead["direction"] == "higher_on_makes" else "less"
+            makes = "Your make" if lead["n_made"] == 1 else f"Both of your {lead['n_made']} measured makes"
+            self.observations[key] = Observation(
+                text=(f"{makes} had {lean} {MEASUREMENTS[field]['name'].lower()} than "
+                      f"{lead['n_missed'] - lead['misses_as_far']} of your {lead['n_missed']} measured misses. "
+                      "With so few makes this could be chance: an early lead to test, not a pattern."),
+                evidence_ids=[key],
+                technical={**lead, "unit": MEASUREMENTS[field]["unit"], "conditions": self.profile.get("conditions"),
+                           "provenance": self.profile.get("provenance")},
+            )
+            self.observation_topics[key] = METRIC_GUIDANCE[field]
+            self.add_knowledge(METRIC_GUIDANCE[field])
+
+        directions = self.profile.get("miss_direction") or {}
+        for pattern in directions.get("likely_patterns", ()):
+            field, miss_type = pattern["field"], pattern["miss_type"]
+            result = directions["features"][field][miss_type]
+            key = f"miss_split:{field}:{miss_type}:{fingerprint(result)}"
+            lean = "higher" if pattern["direction"] == "higher_on_makes" else "lower"
+            self.observations[key] = Observation(
+                text=(f"On your makes, the measured {MEASUREMENTS[field]['name'].lower()} tended to be {lean} "
+                      f"than on your {miss_type} misses ({result['n_made']} makes and "
+                      f"{result[f'n_{miss_type}']} {miss_type} misses seen from the side)."),
+                evidence_ids=[key],
+                technical={**result, "field": field, "miss_type": miss_type, "unit": MEASUREMENTS[field]["unit"],
+                           "conditions": self.profile.get("conditions"),
+                           "provenance": self.profile.get("provenance")},
+            )
+            self.observation_topics[key] = METRIC_GUIDANCE[field]
+            self.add_knowledge(METRIC_GUIDANCE[field])
 
     def profile_summary(self):
         return {
@@ -806,7 +914,8 @@ class EvidenceContext:
             "features": {field: {key: value[-12:] if key.endswith("_shot_ids") else value
                                  for key, value in data.items()}
                          for field, data in self.profile.get("features", {}).items()},
-            "observation_ids": [key for key in self.observations if key.startswith("pattern:")],
+            "observation_ids": [key for key in self.observations
+                                if key.startswith(("pattern:", "consistency:", "miss_split:", "early_lead:"))],
         }
 
     def retrieve_session(self) -> dict:
@@ -833,7 +942,7 @@ class EvidenceContext:
         result = personal_profile(history, anchor)
         reviewed = {}
         for session_id, group in groups.items():
-            profile = personal_profile([shot for shot in group if shot.outcome_source == "manual"], anchor)
+            profile = personal_profile(group, anchor)
             reviewed[session_id] = {
                 field: {key: profile["features"][field][key] for key in ("direction", "n_made", "n_missed")}
                 for field in profile.get("likely_patterns", ())
@@ -847,7 +956,7 @@ class EvidenceContext:
                                      "status": "recurring" if len(set(directions.values())) == 1 else "mixed"}
         return {key: value for key, value in result.items() if key != "features"} | {
             "sessions_reviewed": list(groups), "session_associations": reviewed, "recurrence": recurrence,
-            "recurrence_outcome_source": "player-confirmed outcomes",
+            "recurrence_outcome_source": "all detected and player-labelled outcomes",
             "features": {field: {key: value[-10:] if key.endswith("_shot_ids") else value
                                  for key, value in data.items()}
                          for field, data in result.get("features", {}).items()}
@@ -1100,8 +1209,7 @@ class EvidenceContext:
             return unavailable
         if second_shot_id and second == shot:
             return unavailable
-        if self.visual_outcome_pair and (not second or {shot.outcome, second.outcome} != {"made", "missed"}
-                                         or any(item.outcome_source != "manual" for item in shots)):
+        if self.visual_outcome_pair and (not second or {shot.outcome, second.outcome} != {"made", "missed"}):
             return unavailable
         if second:
             matching = (requested or ("release",))[:min(2, remaining // 2)]

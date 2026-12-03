@@ -27,8 +27,9 @@ def summarize_set(shots, field):
 
 def compare_samples(samples, field, camera="unknown"):
     """Use descriptive thresholds for sufficiently covered sets, with each endpoint kept separate."""
-    rates = [round(100 * row["manual_made"] / row["manual_labels"], 4)
-             if row["manual_labels"] >= 8 and row["manual_labels"] / row["shot_count"] >= .8 else None
+    # Every detected outcome counts, whether the player confirmed it or the ball tracker set it.
+    rates = [round(100 * row["made"] / (row["made"] + row["missed"]), 4)
+             if row["made"] + row["missed"] >= 8 and (row["made"] + row["missed"]) / row["shot_count"] >= .8 else None
              for row in samples]
     spreads = [row["spread"] if row["measurement_count"] >= 5
                and row["measurement_count"] / row["shot_count"] >= .75 else None for row in samples]
@@ -96,7 +97,7 @@ def compare_sessions(shots, anchor=None, field="release_elbow_angle", *, before_
         "provenance": "Owned session records in stored session order",
         "limitations": [
             "Shot type and shooting arm match. Distance, fatigue and camera setup may differ.",
-            "Accuracy direction uses player-confirmed outcomes. Movement direction describes spread in one measured phase.",
+            "Accuracy direction uses every shot with a known outcome. Movement direction describes spread in one measured phase.",
             "Differences in these samples do not establish lasting improvement or the effect of a cue.",
         ],
     }

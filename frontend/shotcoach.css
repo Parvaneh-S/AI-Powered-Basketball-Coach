@@ -700,3 +700,54 @@
         font-size: 0.95rem;
     }
 }
+
+/* Takeaway movement cue: an arrowhead travels along the movement over the player's frame, lighting
+   a trail of dots behind it, then fades and repeats (2.2 s loop; timings match frontend/coaching.py). */
+.sc-cue {
+    position: relative;
+    max-width: 100%;
+    margin: 0.5rem 0 0.25rem;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    line-height: 0;
+    background: #121212;
+}
+.sc-cue img {
+    position: absolute;
+    max-width: none;
+    height: auto;
+}
+.sc-cue-dot {
+    position: absolute;
+    border-radius: 50%;
+    background: #FF8736;
+    box-shadow: 0 0 0 1px rgba(18, 18, 18, 0.35);
+    opacity: 0.3;
+    animation: sc-cue-dot 2.2s ease-out infinite backwards;
+}
+.sc-cue-head {
+    position: absolute;
+    top: 0;
+    left: 0;
+    background: #FF8736;
+    clip-path: polygon(0 0, 100% 50%, 0 100%, 22% 50%);
+    offset-rotate: auto;
+    offset-anchor: 40% 50%;
+    animation: sc-cue-head 2.2s linear infinite;
+}
+@keyframes sc-cue-dot {
+    0%, 45% { opacity: 1; }
+    70%, 100% { opacity: 0.3; }
+}
+@keyframes sc-cue-head {
+    0% { offset-distance: 0%; opacity: 1; }
+    60%, 85% { offset-distance: 100%; opacity: 1; }
+    100% { offset-distance: 100%; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sc-cue-dot, .sc-cue-head {
+        animation: none;
+        opacity: 1;
+        offset-distance: 100%;
+    }
+}

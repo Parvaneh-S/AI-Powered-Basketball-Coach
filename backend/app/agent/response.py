@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Intent = Literal["general", "shot", "explain_miss", "power", "practice", "visual",
                   "compare", "progress", "reassess", "pain", "clarify", "strengths"]
+TakeawayMovement = Literal["arm_extend_up", "knee_bend_deeper", "legs_drive_up", "elbow_under_ball", "smooth_rhythm"]
 VisualTag = Literal["arm_straightens", "arm_bends", "knee_straightens", "knee_bends", "unclear"]
 DecisionType = Literal["continue", "modify", "discontinue", "advance"]
 
@@ -66,6 +67,10 @@ class CoachAnswer(BaseModel):
     more_resources: list[ResourceChoice] = Field(default_factory=list, max_length=2)
     practice: PracticeProposal | None = None
     adaptation: DecisionType | None = None
+    # One or two plain-language sentences answering the question; shown last, in bold.
+    key_takeaway: str | None = Field(default=None, max_length=320)
+    # The body movement the takeaway asks for, drawn as an arrow on one of the player's frames.
+    takeaway_movement: TakeawayMovement | None = None
 
 
 class Decision(BaseModel):
@@ -150,5 +155,9 @@ class CoachingResponse(BaseModel):
     # Machine-readable diagnostics; deliberately omitted from response_text and UI.
     provenance: dict | None = None
     next_step: str | None = None
+    # The plain-language answer to the player's question, shown last and in bold.
+    key_takeaway: str | None = None
+    # A frame of the player and an arrow showing the takeaway's movement (see movement_cues).
+    takeaway_visual: dict | None = None
     # Retain original evidence even when the narrative omits a visible observation.
     authored_evidence: dict | None = None

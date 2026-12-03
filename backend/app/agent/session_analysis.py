@@ -56,7 +56,7 @@ def summarize_session(shots):
         "manual_labels": sum(shot.outcome_source == "manual" and shot.outcome in ("made", "missed") for shot in shots),
         "reliable_form_attempts": len(reliable), "measurements": distributions,
         "limitations": [
-            "Accuracy uses attempts with a known outcome. Automatic labels are experimental.",
+            "Accuracy uses every attempt with a known outcome, detected or labelled by the player.",
             "Form summaries use available reliable samples; earlier and later values describe recording order only.",
             "Shot type and arm are the recorded conditions. Differences are descriptive.",
             "Outcome-group summaries are descriptive and may mix shooting conditions. Use the matched form profile to assess associations.",

@@ -5,7 +5,7 @@ from time import sleep
 import requests
 import streamlit as st
 
-from frontend.coach_tabs import PANELS, render_coach_page
+from frontend.coach_tabs import MIN_COMPARABLE, PANELS, accuracy_chart, chartable_sessions, render_coach_page
 from frontend.service import (
     API_URL,
     create_player,
@@ -552,13 +552,28 @@ def progress_page(sessions):
         return
 
     st.subheader("Session history")
-    st.caption("Accuracy uses known outcomes. Blank counts are unavailable. Automatic outcomes are estimates.")
+    st.caption("Accuracy uses every shot with a known outcome. Blank counts are unavailable.")
     st.dataframe([
         {"Session": session_name(item), "Date": date_label(item), "Attempts": item["shot_count"],
          "Makes": item.get("made"), "Misses": item.get("missed"), "Unknown": item.get("unknown"),
          "Accuracy": accuracy_label(item)}
         for item in sessions
     ], hide_index=True, width="stretch")
+
+    st.subheader("Accuracy over time")
+    # Sessions arrive newest first; the chart reads left to right, oldest to newest.
+    charted = chartable_sessions(list(reversed([item for item in sessions if item.get("shot_count")])))
+    if len(charted) >= 2:
+        st.altair_chart(accuracy_chart(charted), width="stretch")
+        skipped = sum(1 for item in sessions if item.get("shot_count")) - len(charted)
+        note = (f" {skipped} {'session has' if skipped == 1 else 'sessions have'} fewer than "
+                f"{MIN_COMPARABLE} known outcomes and {'is' if skipped == 1 else 'are'} left out of the chart."
+                if skipped else "")
+        st.caption("Each point is one session's make rate; the dashed line is your rate across these sessions. "
+                   "Hover a point for its details." + note)
+    else:
+        st.caption(f"The chart appears once two sessions each have at least {MIN_COMPARABLE} shots with a "
+                   "known outcome.")
 
 
 def render_brand(key):
