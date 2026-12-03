@@ -39,7 +39,13 @@ FastAPI backend (backend/app/api/main.py)
                 personal form profile (backend/app/ml/form_profile.py)
 ```
 
-The personal form profile compares each player's own made and missed shots, so feedback is based on what works for that player rather than on one ideal form for everyone.
+The personal form profile compares each player's own made and missed shots, so feedback is based on what works for that player rather than on one ideal form for everyone. It is a statistical comparison, recalculated from the player's current shots each time, not a trained model:
+
+- **Per measurement** (knee bend, elbow angles, timing): is it different on makes than on misses?
+- **Consistency:** are misses further from the player's own make motion than makes are?
+- **Miss direction:** does a measurement differ between makes and short misses, or long misses? (Only side-on clips can tell short from long.)
+
+Because 2D angles depend on where the camera stands, each value is compared within its own session, using permutation tests that shuffle made/missed only within a session. A Holm correction keeps the chance of a false finding at 5% across the measurements. A difference is reported as a likely pattern only when it passes these tests; otherwise the coach says it could still be chance.
 
 ## Setup
 
@@ -75,6 +81,8 @@ Requires Python 3.13. Run all commands from the project root.
    | `ROBOFLOW_API_KEY` | Hoop detection when uploading a video | [Roboflow](https://roboflow.com) workspace settings |
 
    The coach defaults to Gemini with `gemini-3.6-flash`. Set `SHOTCOACH_PROVIDER=openai` and `OPENAI_API_KEY` to use OpenAI instead. Set `SHOTCOACH_MODEL` to select the model for the active provider. The provider-specific `OPENAI_MODEL` and `GEMINI_MODEL` also work when `SHOTCOACH_MODEL` is unset. The local fallback is available when the selected provider has no key.
+
+   Gemini's free tier is small: when we tested, it allowed 20 requests per day for `gemini-3.6-flash`, and one coach question uses about 2–5 requests, so about 5–10 questions a day. Check your limits in Google AI Studio. A paid key has much higher limits and gives the same answers.
 
    Never commit `.env`; it is listed in `.gitignore`.
 
@@ -125,15 +133,42 @@ The app prefers `unknown` over a wrong guess. Set the result yourself in **Attem
 - **Made** / **Missed** save your label with one click. The box shows the current result and who set it, e.g. "Current: missed (detector)" or "Current: made (set by you)".
 - **Return to automatic** (shown only after you set a label) goes back to the detector's result.
 
-A manual label always overrides the automatic one and is kept until you change it; restarting the app does not reset it. Unknown shots are left out of every made-versus-missed comparison, so label them first. Detector labels are used too, but repeated patterns across sessions and side-by-side make/miss pictures in the coach only use shots you labelled yourself, so confirming correct detector labels (pressing the matching button) also improves the feedback.
+A manual label always overrides the automatic one and is kept until you change it; restarting the app does not reset it. Every shot with a known outcome counts the same in the make-versus-miss comparison, whether you labelled it or the detector did, so correct any wrong detector label. Unknown shots are left out of every comparison, so label them first. Your own labels are preferred when the coach picks example shots to show, and the progress box shows them separately.
 
 Each player's sessions are numbered from 1 (Session 1, 2, ...), and the shots in a session are listed in the order they were saved.
+
+## The AI coach
+
+Open **Coach** and ask in your own words. The coach answers from the selected player's saved data only. With the scope on **All practice**, it understands "my last session", "session 2" and "shot 3 of session 2" by your own numbering; you can also select a session or recording first.
+
+- **Facts:** makes and attempts per session or in total, and a shot's angles (or why it was not measured).
+- **Form-to-outcome:** "Why do I miss?", "What do my makes do differently?", "Is my elbow the reason?". Answers give the averages on makes and misses with their shot counts, lead with the largest difference and say when it could still be chance. The release elbow angle is described as accurate to only about ±25°.
+- **Practice and progress:** one focus with a drill and dose, linked to your data; **Open My Practice Plan** shows the saved plan in a pop-up. "Am I improving?" compares sessions by make percentage.
+- **Visual cue:** for some answers, the key takeaway is shown as an animated arrow on one of your own frames. The arrow shows the direction of the suggested movement; it is not a measurement.
+- **Accuracy chart:** the Progress page and the coach's progress view chart your make rate per session.
+
+How answers are checked:
+
+- Every number in the AI's answer is checked against your saved data before it is shown; an answer with an unverified number is sent back for one fix.
+- If the AI cannot give a verified answer (provider busy or down, usage limit, no key), the app answers from your saved data itself and labels it: *"⚠ The AI coach couldn't answer this time, so this is a basic answer from your saved data."*
+- Questions about pain or discomfort never go to the AI; they get fixed safety advice labelled *"🛡 Safety answer"*.
+- ShotCoach analyses free throws only; questions about other shot types or other players are declined.
+
+The conversation itself is kept only in the open browser tab: it is lost on refresh or when you switch page while the coach is still answering. The practice plan, goal and practice reports are saved.
 
 ## Running the tests
 
 ```bash
 python -m pytest
 ```
+
+To check the AI coach's answers on a real player's saved data, run a fixed set of questions and record every answer, its source (AI or fallback), request count and time:
+
+```bash
+python -m evaluation.player_feedback <player name> --out <folder outside the repository>
+```
+
+Nothing is saved to the player's coaching memory. The results contain the player's data, so keep them out of git. Each run uses about 25–35 Gemini requests.
 
 ## Project structure
 
@@ -173,7 +208,7 @@ Made/missed labels are stored in your live database only. They are not shared th
 ## Privacy
 
 - **Roboflow:** for each analysed shot, **one frame** is sent to Roboflow's hosted model to find the hoop (a practice video sends one more frame to find its shots, so a video with 20 shots sends 21 frames). Everything else (pose, ball, hoop tracking) runs on your computer.
-- **Gemini:** when you ask the coach a question, the question and the player's measurements, history and form profile are sent to Google's Gemini API. The coach can also send **still frames** from the player's shots (resized pictures of key moments such as the release; never whole videos) so it can look at the form. With `SHOTCOACH_PROVIDER=openai` the same goes to OpenAI instead.
+- **Gemini:** when you ask the coach a question, the question and the player's measurements, history and form profile (and age and sex, if they were given) are sent to Google's Gemini API. The coach can also send **still frames** from the player's shots (resized pictures of key moments such as the release; never whole videos) so it can look at the form. With `SHOTCOACH_PROVIDER=openai` the same goes to OpenAI instead.
 - **Uploaded videos** are stored on your computer in `data/uploads/` and are not deleted automatically. They are never committed to git.
 - Only record and upload other people with their **consent**, and upload each player under their own name.
 
@@ -181,11 +216,12 @@ Made/missed labels are stored in your live database only. They are not shared th
 
 - Practice videos: one player and one ball at a time, with the hoop in the picture. Shots are found from the ball reaching the hoop; this found every shot in two test videos (22 of 22 and 21 of 21), but has only been tested on these two. A shot that never comes near the rim (an airball) is not found. If no hoop is found, the app falls back to finding shots by the hands going above the head, which can miss shots when the player is small in the picture. The progress of a running practice video is lost if the backend restarts.
 - Shot outcome is a 2D heuristic: balls falling just in front of or behind the rim are reported as `unknown`. The made rule was checked on 27 real shots (no wrong results, 11 `unknown`); more varied recordings are needed to confirm it.
-- The release frame comes from the ball leaving the hands and is accurate to about one frame (33 ms at 30 fps); without a visible ball the pose-only estimate is used.
+- The release frame comes from the ball leaving the hands and is accurate to about one frame (33 ms at 30 fps). Without ball evidence the pose-only estimate is used for the clip, but its release-based values are left out of comparisons (see below).
 - The elbow angle at release is only accurate to about ±25°: the elbow straightens by about 30° per frame at release, so one frame earlier or later changes it a lot. The knee angle is much more stable. All angles are 2D estimates from the side view and have not been compared with a reference measurement.
-- The release frame was checked by eye on all 67 measured shots of two players: 60 were right (8 of them about one frame early), 7 were wrong (too early or too late). Every wrong one had a release elbow below 90° or a release found by the pose alone, without ball evidence. Such release angles, and a deepest knee angle below 60° (a pose error), are now left out of comparisons, progress and the coach; the shot keeps its other measurements and its made/missed result.
+- The release frame was checked by eye on all 67 measured shots of two players: 60 were right (8 of them about one frame early), 7 were wrong (too early or too late). Every wrong one had a release elbow below 90° or a release found by the pose alone, without ball evidence. For such shots the release elbow angle, the elbow straightening after release and the start-to-release time are left out of comparisons, progress and the coach, as are the knee values when the deepest knee angle is below 60° (a pose error); the shot keeps its other measurements and its made/missed result. These wrong frames are detected and excluded, not corrected.
 - Shots where the video jumps during the shot are marked Not measured; shots analysed before this check keep their stored values unless they are corrected or analysed again.
 - Shots analysed before an analysis improvement keep their stored results until they are analysed again.
-- The personalised form-to-outcome model is at stage 1 (comparing makes and misses per feature); it needs at least 10 labelled shots, with at least 3 made and 3 missed.
+- The personalised form-to-outcome model is at stage 1: a statistical make-versus-miss comparison per player, not a trained predictive model. It needs at least 10 labelled shots, with at least 3 made and 3 missed. With a few dozen shots per player, a trained model would overfit; it would need far more labelled shots.
+- The AI coach's wording differs every time; the numbers it gives are checked against the data. When the AI cannot answer, the labelled fallback is more generic, especially for "why do I miss" questions.
 - The curated coaching knowledge focuses on shooting technique and practice.
 - Joint angles are 2D and depend on camera position; a side view works best.
