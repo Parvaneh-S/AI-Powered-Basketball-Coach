@@ -338,7 +338,28 @@ def parent_topic(topic):
     return KNOWLEDGE.get(topic, {}).get("parent", topic)
 
 
-def search_knowledge(query, limit=4, *, default_to_routine=True, context_topics=(), resource_query=False):
+RESEARCH_QUERY = re.compile(r"\b(?:research|stud(?:y|ies)|evidence|science|scientific|papers?)\b")
+YOUTH_MAX_AGE = 14  # Jr. NBA and similar youth programs serve players up to about 14
+
+
+def player_groups(profile):
+    """Groups a resource or study can be meant for, from the age and sex the player chose to share."""
+    profile = profile or {}
+    groups = set()
+    if type(profile.get("age")) is int and profile["age"] <= YOUTH_MAX_AGE:
+        groups.add("youth")
+    if profile.get("sex") == "female":
+        groups.add("female")
+    return frozenset(groups)
+
+
+def search_knowledge(query, limit=4, *, default_to_routine=True, context_topics=(), resource_query=False,
+                     groups=frozenset()):
+    """Catalog topics for a question, best first.
+
+    groups (player_groups) gives a small boost to topics whose evidence comes from the player's own
+    group, such as a study of female shooters; it never makes an unrelated topic match.
+    """
     key = re.sub(r"[\s-]+", "_", query.strip().casefold())
     if not default_to_routine and key in KNOWLEDGE:
         return [key]
@@ -357,6 +378,8 @@ def search_knowledge(query, limit=4, *, default_to_routine=True, context_topics=
             continue
         phrase = max((weight for alias, weight in SEARCH_PHRASES[key] if alias in phrase_query), default=0)
         score = 4 * phrase + len(tokens.intersection(item["keywords"]))
+        if score and groups & set(item.get("audience", ())):
+            score += 1
         if score:
             scored.append((score, key in context_topics or parent_topic(key) in context_topics, key))
     if re.search(r"\b(?:what is|what s|define) (?:a )?free throw\b", query):
@@ -365,4 +388,11 @@ def search_knowledge(query, limit=4, *, default_to_routine=True, context_topics=
               if key != "free_throw" or {"rules", "foul"} & tokens]
     if not {"points", "scoring", "worth", "score"} & tokens:
         ranked = [key for key in ranked if key != "scoring"]
+    if groups and ranked and RESEARCH_QUERY.search(query):
+        # Asked for research: a study of the player's own group on the same topic comes right after the
+        # best match (for example the female-shooters study for a female player asking about form).
+        related = {parent_topic(key) for key in ranked} | set(ranked)
+        own = [key for key, item in KNOWLEDGE.items()
+               if groups & set(item.get("audience", ())) and key not in ranked and parent_topic(key) in related]
+        ranked = ranked[:1] + own[:1] + ranked[1:]
     return ranked[:limit] or (["routine"] if default_to_routine else [])

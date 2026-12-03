@@ -48,6 +48,11 @@ SOURCES = {
 LIBRARY = {}
 
 
+# Sources whose evidence comes from one group of players, so it suits those players a little better.
+# Player groups come from the profile the player chose to share (see knowledge.player_groups).
+SOURCE_AUDIENCE = {"female_distance": ("female",)}
+
+
 def add(source, basis, rows):
     attribution, url = SOURCES[source]
     for key, parent, title, phrases, principle, explanation, use, limits, application in rows:
@@ -58,6 +63,7 @@ def add(source, basis, rows):
             principle=principle, purpose=explanation, use_when=use, avoid_when=limits,
             application=application, evidence_basis=basis, source=attribution, url=url,
             cue=None, exercise=None, progression=None, evaluation=None, metric=None,
+            audience=SOURCE_AUDIENCE.get(source, ()),
         )
 
 

@@ -10,7 +10,8 @@ from statistics import median
 
 from backend.app.agent.evidence import FORM_FIELDS, LIMITATIONS, MEASUREMENTS, ROOT, VIDEO_ID, comparable, number, shot_evidence
 from backend.app.agent.knowledge import (
-    KNOWLEDGE, METRIC_GUIDANCE, eligible_drills, parent_topic, search_knowledge, select_drill, supporting_context,
+    KNOWLEDGE, METRIC_GUIDANCE, eligible_drills, parent_topic, player_groups, search_knowledge, select_drill,
+    supporting_context,
 )
 from backend.app.agent.memory import active_focus
 from backend.app.agent.player_input import DIFFICULTY, HELPED, merge_practice_constraints, practice_constraints, stated_profile
@@ -161,6 +162,7 @@ class EvidenceContext:
         self.tools = CoachingTools(player, selected, shots=shots, session_id=session_id)
         # Age and sex the player chose to share; only the fields they filled in.
         self.player_profile = {key: value for key, value in player_profile(player).items() if value is not None}
+        self.player_groups = player_groups(self.player_profile)
         self.session = self.tools.session_summary() if self.tools.session_id is not None else None
         self.session_pattern_id = None
         self.pattern_frames = {}
@@ -274,7 +276,7 @@ class EvidenceContext:
                 self.anchor = candidates[0]
         elif not self.anchor and self.tools.shots and self.intent in ("shot", "practice", "progress", "reassess", "strengths", "visual"):
             self.anchor = self.tools.shots[-1]
-        self.knowledge_ids = search_knowledge(question)
+        self.knowledge_ids = search_knowledge(question, groups=self.player_groups)
         if self.intent in ("shot", "practice") and self.knowledge_ids == ["routine"] and memory["goal"] and (
             not FREE_THROW_CONCERN.search(question)
         ):
@@ -1028,7 +1030,7 @@ class EvidenceContext:
         if self.resource_optout or self.intent == "pain" or self.denied_pair or self.explicit_selection_unavailable:
             return []
         topics = search_knowledge(query, default_to_routine=False, context_topics=self.knowledge_context(),
-                                  resource_query=True)
+                                  resource_query=True, groups=self.player_groups)
         if not topics and (not query or CONTEXTUAL_RESOURCE_REQUEST.search(query)):
             for turn in reversed(self.history):
                 if turn["role"] == "user" and (topics := search_knowledge(
@@ -1041,7 +1043,8 @@ class EvidenceContext:
         resource_topics = topics[:2]
         if resource_topics and parent_topic(resource_topics[0]) != resource_topics[0]:
             resource_topics = resource_topics[:1]
-        choices = find_resources(query, resource_topics, kind, experience=self.memory.get("experience", ""), history=self.history)
+        choices = find_resources(query, resource_topics, kind, experience=self.memory.get("experience", ""),
+                                 history=self.history, groups=self.player_groups)
         for resource, topic in choices:
             self.resources[resource.id] = (resource, topic)
             self.add_knowledge(topic)
@@ -1051,7 +1054,8 @@ class EvidenceContext:
         """Look up general principles by catalog ID or technique phrase. Use an empty topic for scoped
         coaching context. Set resource_kind to video, article or any when a verified example would help."""
         context = self.knowledge_context()
-        matches = (search_knowledge(topic, limit=2, default_to_routine=False, context_topics=context)
+        matches = (search_knowledge(topic, limit=2, default_to_routine=False, context_topics=context,
+                                    groups=self.player_groups)
                    if topic else context[:2])
         for key in matches:
             self.add_knowledge(key)

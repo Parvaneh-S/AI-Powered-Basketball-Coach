@@ -44,7 +44,7 @@ def test_catalog_keeps_exact_publisher_links_and_omits_unverified_video_time():
     assert len({item.id for item in RESOURCES}) == len(RESOURCES)
     for entry in RESOURCES:
         url = urlsplit(entry.url)
-        assert url.scheme == "https" and url.netloc in {"jr.nba.com", "www.usab.com", "pmc.ncbi.nlm.nih.gov"}
+        assert url.scheme == "https" and url.netloc in {"jr.nba.com", "www.usab.com", "pmc.ncbi.nlm.nih.gov", "youtu.be"}
         assert url.path.strip("/") and set(entry.topics) <= KNOWLEDGE.keys()
     result = offline("Can you link the video Form Shooting-2 Hands?")
     card = result.instructional_resource
@@ -153,3 +153,56 @@ def test_provider_combines_cited_player_frames_and_reviewed_resource(monkeypatch
     assert "angle_arc" in result.video_references[0]["annotation"]["marks"]
     assert result.instructional_resource.id == "jrnba_two_hand_form"
     assert "frame from your attempt" in result.instructional_resource.relevance
+
+
+def test_profile_groups_come_only_from_what_the_player_shared():
+    from backend.app.agent.knowledge import player_groups
+
+    assert player_groups({}) == frozenset() and player_groups(None) == frozenset()
+    assert player_groups({"age": 12}) == {"youth"}
+    assert player_groups({"age": 30, "sex": "female"}) == {"female"}
+    assert player_groups({"age": 13, "sex": "male"}) == {"youth"}
+
+
+@pytest.mark.parametrize("groups, expected", [
+    (frozenset(), ["jrnba_two_hand_form", "usab_beef"]),
+    (frozenset({"female"}), ["usab_beef", "jrnba_two_hand_form"]),  # taught by a women's-game coach
+    (frozenset({"youth"}), ["jrnba_two_hand_form", "jrnba_jump_shot"]),  # youth-programme material
+])
+def test_resources_for_the_players_own_group_come_first_among_equals(groups, expected):
+    from backend.app.agent.resources import find_resources
+
+    assert [resource.id for resource, _ in find_resources("video", ["finish"], "any", groups=groups)] == expected
+
+
+def test_group_preference_never_overrides_a_better_topic_match():
+    from backend.app.agent.resources import find_resources
+
+    # The routine video is the only resource on the asked topic; no group pulls in an off-topic one.
+    for groups in (frozenset(), frozenset({"female"}), frozenset({"youth"})):
+        assert [resource.id for resource, _ in find_resources("video", ["routine"], "any", groups=groups)] == [
+            "jrnba_free_throw"]
+
+
+def test_youtube_videos_have_a_matching_thumbnail_and_player():
+    youtube = [item for item in RESOURCES if item.embed_url]
+    assert len(youtube) == 28
+    for item in youtube:
+        video_id = item.embed_url.removeprefix("https://www.youtube.com/watch?v=")
+        assert len(video_id) == 11 and item.kind == "video"
+        assert item.thumbnail_url == f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+        if urlsplit(item.url).hostname == "youtu.be":
+            assert item.url == f"https://youtu.be/{video_id}"
+    # Every Jr. NBA video has the YouTube copy its jr.nba.com page embeds; USA Basketball's site lists none.
+    assert all(item.embed_url for item in RESOURCES if item.url.startswith("https://jr.nba.com/video/"))
+    assert not any(item.embed_url for item in RESOURCES if item.url.startswith("https://www.usab.com/"))
+
+
+def test_two_offered_videos_come_from_different_teachers_when_possible():
+    from backend.app.agent.resources import find_resources
+
+    for groups in (frozenset(), frozenset({"female"}), frozenset({"youth", "female"})):
+        for topics in (["finish"], ["mechanics"], ["close_first"], ["blocked_practice"]):
+            offered = [resource for resource, _ in find_resources("video", topics, "video", groups=groups)]
+            creators = [resource.creator for resource in offered if resource.creator]
+            assert len(creators) == len(set(creators)), (groups, topics, [r.id for r in offered])

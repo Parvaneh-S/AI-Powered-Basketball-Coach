@@ -75,6 +75,28 @@ def test_session_pages_accept_legacy_session_payload(streamlit_app, monkeypatch)
     assert history["Accuracy"].eq("Unavailable").all()
 
 
+def test_home_shows_makes_misses_and_overall_accuracy_across_sessions(streamlit_app):
+    from backend.app.database.recordings import save_recording
+
+    frontend, _ = streamlit_app
+    player = "home_totals_" + uuid4().hex
+    outcomes = [["made"] * 6 + ["missed"] * 3 + ["unknown"], ["made"] * 4 + ["missed"] * 5 + ["unknown"]]
+    for number, session in enumerate(outcomes):
+        video = f"home_video_{number}_" + uuid4().hex
+        save_recording(video, player, None, uuid4().hex, f"session{number}.mp4",
+                       [{"shot_id": f"{video}_shot_{index}", "shot_number": index,
+                         "shot_outcome": {"prediction": outcome}} for index, outcome in enumerate(session, 1)], {})
+    frontend.run(timeout=20)
+    use_player(frontend, player)
+    assert not frontend.exception
+    metrics = {metric.label: metric.value for metric in frontend.metric}
+    assert metrics["Sessions"] == "2" and metrics["Detected attempts"] == "20"
+    assert metrics["Makes"] == "10" and metrics["Misses"] == "8"
+    # 10 makes of all 20 attempts, unknown results included; the latest session alone would be 4 of 9.
+    assert metrics["Overall accuracy"] == "50%"
+    assert "Latest session accuracy" not in metrics
+
+
 def test_remove_session_requires_confirmation_and_updates_history(streamlit_app):
     from backend.app.api.main import claim_analysis_slot, release_analysis_slot
     from backend.app.database.recordings import save_recording

@@ -139,7 +139,8 @@
 
 .st-key-practice_overview [data-testid="stHorizontalBlock"] {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    /* Five figures in one row on wide screens, wrapping onto more rows on narrow ones. */
+    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
     gap: 0.65rem;
 }
 

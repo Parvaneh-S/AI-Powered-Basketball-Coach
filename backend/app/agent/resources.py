@@ -23,6 +23,10 @@ class Resource:
     section: str | None = None
     introductory: bool = False
     skill_levels: tuple[str, ...] = ("beginner", "intermediate", "advanced")
+    # Player groups (knowledge.player_groups) the resource suits best: "youth" for youth programs such as
+    # Jr. NBA, "female" when taught or demonstrated by coaches or players from the women's game. Used only
+    # to prefer one of two equally fitting resources, never to exclude one.
+    audience: tuple[str, ...] = ()
     # Only set when verified on the publisher's page; never derived or guessed.
     thumbnail_url: str | None = None
     embed_url: str | None = None
@@ -32,10 +36,26 @@ class Resource:
                 "topic": topic, "focus": self.watch_for, "skill_levels": self.skill_levels}
 
 
-def jr_video(slug, title, topics, watch_for, levels, creator=None):
+def youtube(video_id):
+    """Thumbnail and in-app player for a YouTube video whose ID was checked against the publisher's
+    own page or channel (YouTube oEmbed: same title and channel)."""
+    return {"thumbnail_url": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
+            "embed_url": f"https://www.youtube.com/watch?v={video_id}"}
+
+
+def jr_video(slug, title, topics, watch_for, levels, creator=None, audience=(), youtube_id=None):
     return Resource(f"jrnba_{slug.replace('-', '_')}", "video", title, "Jr. NBA",
                     f"https://jr.nba.com/video/{slug}/", topics, watch_for,
-                    creator=creator, introductory="beginner" in levels, skill_levels=levels)
+                    creator=creator, introductory="beginner" in levels, skill_levels=levels,
+                    audience=("youth", *audience), **(youtube(youtube_id) if youtube_id else {}))
+
+
+def youtube_video(video_id, title, organization, topics, watch_for, levels, *, creator=None, audience=()):
+    """A video published on YouTube by the organization's own channel."""
+    return Resource(f"yt_{video_id.replace('-', '_')}", "video", title, organization,
+                    f"https://youtu.be/{video_id}", topics, watch_for, creator=creator,
+                    introductory="beginner" in levels, skill_levels=levels, audience=audience,
+                    **youtube(video_id))
 
 
 def usa_video(path, title, topics, watch_for, levels, creator=None):
@@ -53,21 +73,21 @@ RESOURCES = (
              "https://jr.nba.com/video/form-shooting-2-hands/",
              ("arm", "finish", "preparation", "release", "timing", "knees"),
              "Watch how the guide hand supports the ball and how the legs and shooting arm extend through the finish.",
-             creator="Dale Ellis"),
+             creator="Dale Ellis", audience=("youth",), **youtube("lIezoHBdF-k")),
     Resource("usab_beef", "video", "BEEF - Acronym for Shooting Form", "USA Basketball",
              "https://www.usab.com/videos/2021/04/beef-acronym-for-shooting-form",
              ("mechanics", "stance", "finish", "arm"),
              "Pick one checkpoint to watch, such as balance before the lift or the finish after the ball leaves.",
-             creator="Tara VanDerveer", introductory=True),
+             creator="Tara VanDerveer", introductory=True, audience=("female",)),
     Resource("jrnba_free_throw", "video", "Fundamentals of the Free Throw", "Jr. NBA",
              "https://jr.nba.com/video/fundamentals-of-the-free-throw/",
              ("routine", "timing"),
              "Watch the sequence before the shot and how a repeatable routine sets up its rhythm.",
-             creator="Megan Griffith", introductory=True),
+             creator="Megan Griffith", introductory=True, audience=("youth", "female"), **youtube("lnuZNZPDvaY")),
     Resource("jrnba_footwork", "video", "Set Up Your Footwork Before Your Shot", "Jr. NBA",
              "https://jr.nba.com/video/set-up-your-footwork-before-your-shot/",
              ("stance",),
-             "Watch when the feet set during the one-two step and how that sets up the lift."),
+             "Watch when the feet set during the one-two step and how that sets up the lift.", audience=("youth",), **youtube("EE1DhwUX3Ao")),
     Resource("usab_shooting_tips", "article", "7 Tips To Improve Your Shooting Mechanics", "USA Basketball",
              "https://www.usab.com/news/2014/01/7-tips-to-improve-your-shooting-mechanics",
              ("timing", "knees", "mechanics"),
@@ -77,7 +97,7 @@ RESOURCES = (
              "https://jr.nba.com/how-to-shoot-a-jump-shot/",
              ("landing", "release", "finish"),
              "Look at the example of finishing the shot and recovering balance after a stationary jump.",
-             section="Steps 4–5"),
+             section="Steps 4–5", audience=("youth",)),
     Resource("usab_basic_jump_shot", "article", "The Basic Jump shot", "USA Basketball",
              "https://www.usab.com/news/2023/05/the-basic-jump-shot",
              ("distance", "timing"),
@@ -91,40 +111,40 @@ RESOURCES = (
              creator="Nathan Slegers, Davin Lee and Grant Wong", section="Abstract and Key points",
              skill_levels=DEVELOPING),
     jr_video("1-step-form-shooting", "1-Step Form Shooting", ("one_two_footwork", "close_first"),
-             "Watch how the step establishes the base before the lift.", FOUNDATION, "Dale Ellis"),
+             "Watch how the step establishes the base before the lift.", FOUNDATION, "Dale Ellis", youtube_id="Izm5IpoOGbM"),
     jr_video("jump-stop-shooting-drill", "Jump Stop Shooting Drill", ("jump_stop_base", "stable_base"),
-             "Focus on the two-foot stop and the balance of the base before shooting.", FOUNDATION, "Jon Babul"),
+             "Focus on the two-foot stop and the balance of the base before shooting.", FOUNDATION, "Jon Babul", youtube_id="AueLd1-H1V8"),
     jr_video("partner-step-in-shooting-drill", "Partner Step-In Shooting Drill", ("step_in", "one_two_footwork"),
-             "Watch the order of the pass, foot contacts, and lift.", FOUNDATION, "Allan Houston"),
+             "Watch the order of the pass, foot contacts, and lift.", FOUNDATION, "Allan Houston", youtube_id="agCZTsxYI9g"),
     jr_video("catch-turn-shoot-drill", "Catch, Turn and Shoot Drill", ("turn_balance",),
-             "Watch how the shooter gets balanced after turning with the catch.", DEVELOPING, "Jeremiah Boswell"),
+             "Watch how the shooter gets balanced after turning with the catch.", DEVELOPING, "Jeremiah Boswell", youtube_id="O5b5HaxCE3U"),
     jr_video("be-ready-to-shoot-off-the-catch", "Be Ready to Shoot Off the Catch", ("catch_ready", "rushed_catch"),
-             "Look at what the shooter can prepare before the ball reaches them.", FOUNDATION, "Rick Carlisle"),
+             "Look at what the shooter can prepare before the ball reaches them.", FOUNDATION, "Rick Carlisle", youtube_id="efKp9IrIBX4"),
     jr_video("learn-to-shoot-off-the-dribble", "Learn to Shoot Off the Dribble", ("pullup_gather",),
-             "Follow the last dribble, the gather and the step into the shot.", DEVELOPING, "Rick Carlisle"),
+             "Follow the last dribble, the gather and the step into the shot.", DEVELOPING, "Rick Carlisle", youtube_id="ULrFiFFC78Y"),
     jr_video("fundamentals-of-shooting", "Fundamentals of Shooting", ("close_first", "stable_base"),
-             "Pick one part of the demonstration to watch, such as the setup or the lift.", FOUNDATION, "Allan Houston"),
+             "Pick one part of the demonstration to watch, such as the setup or the lift.", FOUNDATION, "Allan Houston", youtube_id="t7ciq_x4138"),
     jr_video("perfect-shot-no-basket", "Perfect Shot (No Basket)", ("no_basket_delivery",),
              "Focus on the finish and the ball's visible path. Adapt to a no-release rehearsal if space is limited.",
-             FOUNDATION, "Dale Ellis"),
+             FOUNDATION, "Dale Ellis", youtube_id="ihKEQGn3KNo"),
     jr_video("make-it-take-it", "Make It, Take It", ("routine_pressure", "representative_practice"),
-             "Watch how the scoring format adds pressure to familiar attempts.", DEVELOPING),
+             "Watch how the scoring format adds pressure to familiar attempts.", DEVELOPING, youtube_id="VRGavwUFlJc"),
     jr_video("7-spot-shooting", "7 Spot Shooting", ("spot_map", "midrange_spots", "variable_practice"),
-             "Notice how the drill organizes attempts by court location.", DEVELOPING),
+             "Notice how the drill organizes attempts by court location.", DEVELOPING, youtube_id="Ftj7lAdgY1k"),
     jr_video("around-the-world", "Around the World", ("spot_map", "intermediate_progression"),
-             "Watch the order of the shooting locations so you can reproduce the same circuit.", FOUNDATION, "Dale Ellis"),
+             "Watch the order of the shooting locations so you can reproduce the same circuit.", FOUNDATION, "Dale Ellis", youtube_id="KCYAeuepnNw"),
     jr_video("using-a-screen-shooting-drill", "Using a Screen Shooting Drill", ("screen_shooting",),
-             "Watch how the route around the screen sets up the receiving footwork.", DEVELOPING, "Jeremiah Boswell"),
+             "Watch how the route around the screen sets up the receiving footwork.", DEVELOPING, "Jeremiah Boswell", youtube_id="NqgaWL7b86A"),
     jr_video("practice-the-shooting-proper-form", "Practice the Shooting Proper Form", ("blocked_practice",),
-             "Choose one part of the stroke to watch across repetitions.", FOUNDATION, "Rick Carlisle"),
+             "Choose one part of the stroke to watch across repetitions.", FOUNDATION, "Rick Carlisle", youtube_id="SpjsZAOkq1s"),
     jr_video("block-to-block-shooting-drill", "Block to Block Shooting Drill", ("midrange_spots", "intermediate_progression"),
-             "Watch how the shooter relocates and resets as teammates rotate through the drill.", DEVELOPING, "Kiesha Brown"),
+             "Watch how the shooter relocates and resets as teammates rotate through the drill.", DEVELOPING, "Kiesha Brown", ("female",), youtube_id="qVOHQWKjb9k"),
     jr_video("fundamentals-of-the-shot-fake", "Fundamentals of the Shot Fake", ("shot_fake_balance",),
-             "Watch how the fake creates room while the shooter remains prepared to move.", FOUNDATION, "C.J. McCollum"),
+             "Watch how the fake creates room while the shooter remains prepared to move.", FOUNDATION, "C.J. McCollum", youtube_id="Uv323KLwytA"),
     jr_video("the-shot-fake-breakdown-drill", "The Shot Fake Breakdown Drill", ("shot_fake_balance",),
-             "Watch the preparation and reset before adding another action.", FOUNDATION, "C.J. McCollum"),
+             "Watch the preparation and reset before adding another action.", FOUNDATION, "C.J. McCollum", youtube_id="9L2sWmFi0gA"),
     jr_video("the-shot-fake-1-dribble-pull-up-drill", "The Shot Fake 1-Dribble Pull-Up Drill", ("fake_to_pullup",),
-             "Follow the transition from fake to dribble and the final shooting gather.", DEVELOPING, "C.J. McCollum"),
+             "Follow the transition from fake to dribble and the final shooting gather.", DEVELOPING, "C.J. McCollum", youtube_id="Auzwv0cDHIc"),
     usa_video("2017/02/one-hand-form-shooting", "One Hand Form Shooting", ("one_hand_isolation", "forearm_support"),
               "Watch how the shooting hand supports and delivers the ball without the guide hand.", FOUNDATION),
     usa_video("2017/11/two-hand-shooting-from-a-self-pass", "Two-Hand Shooting From A Self-Pass", ("self_pass_transfer",),
@@ -152,6 +172,40 @@ RESOURCES = (
              ("advanced_routine", "spot_map"),
              "Follow the progression across distances and spots. Use the sequence as an example for your own workload.",
              skill_levels=("advanced",)),
+    # Videos from the publishers' own YouTube channels; title, channel and length checked on YouTube
+    # on 2026-12-02. "female" marks teaching by coaches or players from the women's game.
+    youtube_video("ZB2ARp7iKO0", "Form Shooting Drill with Chiene Jones", "Jr. NBA",
+                  ("close_first", "blocked_practice", "mechanics"),
+                  "Watch how each close-range shot repeats the same simple motion before the shooter moves back.",
+                  FOUNDATION, creator="Chiene Jones", audience=("youth",)),
+    youtube_video("blmKmm0-f7U", "Military Form Shooting Drill", "Jr. NBA",
+                  ("close_first", "stable_base"),
+                  "Notice how a steady, balanced body supports the same form-shooting motion on every attempt.",
+                  FOUNDATION, creator="Jeremiah Boswell", audience=("youth",)),
+    youtube_video("lSLYwaZ2Z7A", "Jr. NBA at Home: 2 Bounce Shooting Game", "Jr. NBA",
+                  ("blocked_practice",),
+                  "Use the game for many relaxed repetitions at home; keep the same shooting motion as you chase rebounds.",
+                  ("beginner",), creator="Jeremiah Boswell", audience=("youth",)),
+    youtube_video("nWgcOlUQM4U", "Tips, Skills, and Drills: Shooting", "USA Basketball",
+                  ("mechanics", "arm", "finish"),
+                  "Pick one fundamental the demonstration stresses, such as the finish, and compare it with your own shot.",
+                  ("beginner", "intermediate", "advanced"), creator="John Calipari"),
+    youtube_video("6p3_rOgjlD8", "B.E.E.F. Shooting by Tara VanDerveer", "FastModel Sports",
+                  ("mechanics", "stance", "finish", "arm"),
+                  "Pick one checkpoint of B.E.E.F. (balance, eyes, elbow, follow-through) to watch in the youth team's shots.",
+                  FOUNDATION, creator="Tara VanDerveer", audience=("youth", "female")),
+    youtube_video("gJpuvZAo0mI", "Form Shooting by Tara VanDerveer", "FastModel Sports",
+                  ("close_first", "mechanics"),
+                  "Watch how form shooting close to the basket keeps attention on a clean, repeatable motion.",
+                  FOUNDATION, creator="Tara VanDerveer", audience=("youth", "female")),
+    youtube_video("b8Y_c1CpVzY", "Partner Form Shooting by Tara VanDerveer", "FastModel Sports",
+                  ("close_first", "blocked_practice", "one_hand_isolation"),
+                  "Notice how shooting to a partner isolates the shooting form from aiming at the rim.",
+                  FOUNDATION, creator="Tara VanDerveer", audience=("youth", "female")),
+    youtube_video("raWzJmdQ7CA", "Six Drills NBA Players Do to Perfect Their Shooting Form", "Los Angeles Lakers",
+                  ("mechanics", "blocked_practice", "variable_practice"),
+                  "Watch how the drills move from form shooting to shooting on the move; choose one that fits your level.",
+                  DEVELOPING, creator="Lindsey Harding", audience=("female",)),
 )
 
 RESOURCE_OPTOUT = re.compile(r"\b(?:no|without|skip) (?:(?:a|an|any) )?(?:external )?(?:links?|resources?|tutorials?|videos?|articles?)\b|"
@@ -192,7 +246,7 @@ def named_resources(query):
     return [resource for resource in RESOURCES if f" {normalized_query(resource.title)} " in normalized]
 
 
-def find_resources(query, topics, kind, *, experience="", history=(), limit=2):
+def find_resources(query, topics, kind, *, experience="", history=(), limit=2, groups=frozenset()):
     named = named_resources(query)
     recent_text = [turn["content"] for turn in history if turn["role"] == "assistant"]
     beginner = experience.casefold() in ("beginner", "new to basketball")
@@ -212,6 +266,16 @@ def find_resources(query, topics, kind, *, experience="", history=(), limit=2):
         score = (topics.index(topic) if topic in topics else 0,
                  research and resource.id != "release_variability_study",
                  bool(level and level not in resource.skill_levels),
-                 beginner and not resource.introductory, resource.topics.index(topic))
+                 beginner and not resource.introductory,
+                 # Among otherwise equal choices, one meant for the player's own group comes first.
+                 not groups & set(resource.audience), resource.topics.index(topic))
         ranked.append((score, resource, topic))
-    return [(resource, topic) for _, resource, topic in sorted(ranked, key=lambda item: item[0])[:limit]]
+    ordered = [(resource, topic) for _, resource, topic in sorted(ranked, key=lambda item: item[0])]
+    # Prefer different teachers: two videos by one coach usually show the same lesson twice.
+    chosen = []
+    for resource, topic in ordered:
+        if len(chosen) < limit and not (resource.creator and any(
+                resource.creator == other.creator for other, _ in chosen)):
+            chosen.append((resource, topic))
+    chosen += [pair for pair in ordered if pair not in chosen][:limit - len(chosen)]
+    return chosen

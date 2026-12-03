@@ -1,0 +1,1804 @@
+{
+ "model": "gemini-embedding-001",
+ "dimensions": 768,
+ "questions": 72,
+ "k": 3,
+ "summary": {
+  "keyword": {
+   "hit_at_1": 0.236,
+   "hit_at_3": 0.264,
+   "mrr": 0.25,
+   "no_result": 0.292
+  },
+  "embedding": {
+   "hit_at_1": 0.681,
+   "hit_at_3": 0.833,
+   "mrr": 0.774,
+   "no_result": 0.0
+  },
+  "hybrid": {
+   "hit_at_1": 0.403,
+   "hit_at_3": 0.736,
+   "mrr": 0.603,
+   "no_result": 0.0
+  },
+  "anchored": {
+   "hit_at_1": 0.694,
+   "hit_at_3": 0.833,
+   "mrr": 0.78,
+   "no_result": 0.0
+  }
+ },
+ "per_question": [
+  {
+   "q": "my shot keeps falling short",
+   "expected": [
+    "short_miss"
+   ],
+   "keyword": [
+    "distance"
+   ],
+   "embedding": [
+    "short_miss",
+    "youth_equipment",
+    "target_choices"
+   ],
+   "hybrid": [
+    "distance",
+    "short_miss",
+    "youth_equipment"
+   ],
+   "anchored": [
+    "short_miss",
+    "youth_equipment",
+    "target_choices"
+   ]
+  },
+  {
+   "q": "the ball hits the front of the rim every time",
+   "expected": [
+    "short_miss"
+   ],
+   "keyword": [
+    "target_choices",
+    "preparation"
+   ],
+   "embedding": [
+    "target_choices",
+    "short_miss",
+    "long_miss"
+   ],
+   "hybrid": [
+    "target_choices",
+    "preparation",
+    "short_miss"
+   ],
+   "anchored": [
+    "target_choices",
+    "short_miss",
+    "long_miss"
+   ]
+  },
+  {
+   "q": "I keep airballing in front of the basket",
+   "expected": [
+    "short_miss",
+    "distance"
+   ],
+   "keyword": [],
+   "embedding": [
+    "target_choices",
+    "short_miss",
+    "long_miss"
+   ],
+   "hybrid": [
+    "target_choices",
+    "short_miss",
+    "long_miss"
+   ],
+   "anchored": [
+    "target_choices",
+    "short_miss",
+    "long_miss"
+   ]
+  },
+  {
+   "q": "everything bounces off the back of the rim",
+   "expected": [
+    "long_miss"
+   ],
+   "keyword": [
+    "target_choices"
+   ],
+   "embedding": [
+    "target_choices",
+    "long_miss",
+    "short_miss"
+   ],
+   "hybrid": [
+    "target_choices",
+    "long_miss",
+    "short_miss"
+   ],
+   "anchored": [
+    "target_choices",
+    "long_miss",
+    "short_miss"
+   ]
+  },
+  {
+   "q": "I'm shooting too hard and it goes over the hoop",
+   "expected": [
+    "long_miss"
+   ],
+   "keyword": [
+    "arm",
+    "finish"
+   ],
+   "embedding": [
+    "youth_equipment",
+    "range_limit",
+    "short_miss"
+   ],
+   "hybrid": [
+    "arm",
+    "finish",
+    "youth_equipment"
+   ],
+   "anchored": [
+    "youth_equipment",
+    "range_limit",
+    "short_miss"
+   ]
+  },
+  {
+   "q": "my shots go left",
+   "expected": [
+    "lateral_miss"
+   ],
+   "keyword": [],
+   "embedding": [
+    "lateral_miss",
+    "stance",
+    "timing"
+   ],
+   "hybrid": [
+    "lateral_miss",
+    "stance",
+    "timing"
+   ],
+   "anchored": [
+    "lateral_miss",
+    "stance",
+    "timing"
+   ]
+  },
+  {
+   "q": "why does the ball always drift to the right side of the hoop",
+   "expected": [
+    "lateral_miss",
+    "side_spin_hypothesis"
+   ],
+   "keyword": [
+    "preparation",
+    "arm",
+    "landing"
+   ],
+   "embedding": [
+    "lateral_miss",
+    "drift_vs_landing",
+    "long_miss"
+   ],
+   "hybrid": [
+    "preparation",
+    "landing",
+    "arm"
+   ],
+   "anchored": [
+    "lateral_miss",
+    "drift_vs_landing",
+    "long_miss"
+   ]
+  },
+  {
+   "q": "I miss to the side a lot",
+   "expected": [
+    "lateral_miss"
+   ],
+   "keyword": [
+    "arm",
+    "recording"
+   ],
+   "embedding": [
+    "lateral_miss",
+    "long_miss",
+    "short_miss"
+   ],
+   "hybrid": [
+    "arm",
+    "recording",
+    "lateral_miss"
+   ],
+   "anchored": [
+    "lateral_miss",
+    "long_miss",
+    "short_miss"
+   ]
+  },
+  {
+   "q": "I feel nervous at the line in games",
+   "expected": [
+    "routine_pressure"
+   ],
+   "keyword": [],
+   "embedding": [
+    "routine_pressure",
+    "mental_fatigue",
+    "stance"
+   ],
+   "hybrid": [
+    "routine_pressure",
+    "mental_fatigue",
+    "stance"
+   ],
+   "anchored": [
+    "routine_pressure",
+    "mental_fatigue",
+    "stance"
+   ]
+  },
+  {
+   "q": "I choke when the game is close",
+   "expected": [
+    "routine_pressure"
+   ],
+   "keyword": [],
+   "embedding": [
+    "routine_pressure",
+    "gaze_under_contest",
+    "mental_fatigue"
+   ],
+   "hybrid": [
+    "routine_pressure",
+    "gaze_under_contest",
+    "mental_fatigue"
+   ],
+   "anchored": [
+    "routine_pressure",
+    "gaze_under_contest",
+    "mental_fatigue"
+   ]
+  },
+  {
+   "q": "I make them in practice but not when people are watching",
+   "expected": [
+    "routine_pressure",
+    "representative_practice"
+   ],
+   "keyword": [
+    "routine"
+   ],
+   "embedding": [
+    "routine_pressure",
+    "target_choices",
+    "open_vs_contested"
+   ],
+   "hybrid": [
+    "routine",
+    "routine_pressure",
+    "target_choices"
+   ],
+   "anchored": [
+    "routine_pressure",
+    "target_choices",
+    "open_vs_contested"
+   ]
+  },
+  {
+   "q": "after I miss one I miss the next one too",
+   "expected": [
+    "routine_reset"
+   ],
+   "keyword": [],
+   "embedding": [
+    "long_miss",
+    "lateral_miss",
+    "short_miss"
+   ],
+   "hybrid": [
+    "long_miss",
+    "lateral_miss",
+    "short_miss"
+   ],
+   "anchored": [
+    "long_miss",
+    "lateral_miss",
+    "short_miss"
+   ]
+  },
+  {
+   "q": "what should I do before each free throw",
+   "expected": [
+    "foul_line_sequence",
+    "routine"
+   ],
+   "keyword": [
+    "routine"
+   ],
+   "embedding": [
+    "foul_line_sequence",
+    "routine_flexibility",
+    "free_throw_load_control"
+   ],
+   "hybrid": [
+    "routine",
+    "foul_line_sequence",
+    "routine_flexibility"
+   ],
+   "anchored": [
+    "foul_line_sequence",
+    "routine_flexibility",
+    "free_throw_load_control"
+   ]
+  },
+  {
+   "q": "is it ok if my routine is different from my teammates",
+   "expected": [
+    "routine_flexibility"
+   ],
+   "keyword": [
+    "routine",
+    "individual"
+   ],
+   "embedding": [
+    "routine_flexibility",
+    "routine",
+    "advanced_routine"
+   ],
+   "hybrid": [
+    "routine",
+    "individual",
+    "routine_flexibility"
+   ],
+   "anchored": [
+    "routine_flexibility",
+    "routine",
+    "advanced_routine"
+   ]
+  },
+  {
+   "q": "I shoot like a shot put",
+   "expected": [
+    "arm",
+    "mechanics",
+    "forearm_support"
+   ],
+   "keyword": [],
+   "embedding": [
+    "timing",
+    "routine",
+    "line_drive_knee_arm"
+   ],
+   "hybrid": [
+    "timing",
+    "routine",
+    "line_drive_knee_arm"
+   ],
+   "anchored": [
+    "timing",
+    "routine",
+    "line_drive_knee_arm"
+   ]
+  },
+  {
+   "q": "my elbow sticks out to the side",
+   "expected": [
+    "arm",
+    "forearm_support"
+   ],
+   "keyword": [
+    "arm",
+    "recording"
+   ],
+   "embedding": [
+    "individual_coordination",
+    "elbow_wrist_sequence",
+    "shoulder_elevation"
+   ],
+   "hybrid": [
+    "recording",
+    "arm",
+    "individual_coordination"
+   ],
+   "anchored": [
+    "individual_coordination",
+    "elbow_wrist_sequence",
+    "shoulder_elevation"
+   ]
+  },
+  {
+   "q": "should my arm go straight up toward the basket",
+   "expected": [
+    "arm",
+    "forearm_support",
+    "finish"
+   ],
+   "keyword": [
+    "arm"
+   ],
+   "embedding": [
+    "forearm_support",
+    "line_drive_knee_arm",
+    "timing"
+   ],
+   "hybrid": [
+    "arm",
+    "forearm_support",
+    "line_drive_knee_arm"
+   ],
+   "anchored": [
+    "forearm_support",
+    "line_drive_knee_arm",
+    "timing"
+   ]
+  },
+  {
+   "q": "my other hand pushes the ball",
+   "expected": [
+    "guide_hand_job",
+    "one_hand_isolation"
+   ],
+   "keyword": [
+    "preparation",
+    "release",
+    "finish"
+   ],
+   "embedding": [
+    "guide_hand_job",
+    "preparation",
+    "one_hand_isolation"
+   ],
+   "hybrid": [
+    "preparation",
+    "release",
+    "finish"
+   ],
+   "anchored": [
+    "guide_hand_job",
+    "preparation",
+    "one_hand_isolation"
+   ]
+  },
+  {
+   "q": "my thumb on the non shooting hand flicks the ball",
+   "expected": [
+    "guide_hand_job"
+   ],
+   "keyword": [
+    "finish",
+    "preparation",
+    "arm"
+   ],
+   "embedding": [
+    "preparation",
+    "one_hand_isolation",
+    "individual_coordination"
+   ],
+   "hybrid": [
+    "preparation",
+    "release",
+    "arm"
+   ],
+   "anchored": [
+    "preparation",
+    "one_hand_isolation",
+    "individual_coordination"
+   ]
+  },
+  {
+   "q": "I hold the ball too tight",
+   "expected": [
+    "grip_pressure"
+   ],
+   "keyword": [
+    "preparation"
+   ],
+   "embedding": [
+    "grip_pressure",
+    "preparation",
+    "release"
+   ],
+   "hybrid": [
+    "preparation",
+    "grip_pressure",
+    "release"
+   ],
+   "anchored": [
+    "grip_pressure",
+    "preparation",
+    "release"
+   ]
+  },
+  {
+   "q": "should the ball touch my palm",
+   "expected": [
+    "finger_contact",
+    "grip_pressure"
+   ],
+   "keyword": [
+    "preparation"
+   ],
+   "embedding": [
+    "grip_pressure",
+    "preparation",
+    "finger_contact"
+   ],
+   "hybrid": [
+    "preparation",
+    "grip_pressure",
+    "finger_contact"
+   ],
+   "anchored": [
+    "grip_pressure",
+    "preparation",
+    "finger_contact"
+   ]
+  },
+  {
+   "q": "where should I hold the ball before I shoot",
+   "expected": [
+    "set_point_height",
+    "preparation"
+   ],
+   "keyword": [
+    "preparation"
+   ],
+   "embedding": [
+    "preparation",
+    "one_hand_isolation",
+    "release"
+   ],
+   "hybrid": [
+    "preparation",
+    "one_hand_isolation",
+    "release"
+   ],
+   "anchored": [
+    "preparation",
+    "one_hand_isolation",
+    "release"
+   ]
+  },
+  {
+   "q": "I start the shot from my chest",
+   "expected": [
+    "set_point_height",
+    "preparation"
+   ],
+   "keyword": [],
+   "embedding": [
+    "line_drive_knee_arm",
+    "close_first",
+    "mechanics"
+   ],
+   "hybrid": [
+    "line_drive_knee_arm",
+    "close_first",
+    "mechanics"
+   ],
+   "anchored": [
+    "line_drive_knee_arm",
+    "close_first",
+    "mechanics"
+   ]
+  },
+  {
+   "q": "how low should I squat before shooting",
+   "expected": [
+    "knee_dip_depth",
+    "knees"
+   ],
+   "keyword": [
+    "arm",
+    "finish"
+   ],
+   "embedding": [
+    "knee_dip_depth",
+    "timing",
+    "line_drive_knee_arm"
+   ],
+   "hybrid": [
+    "arm",
+    "finish",
+    "knee_dip_depth"
+   ],
+   "anchored": [
+    "knee_dip_depth",
+    "timing",
+    "line_drive_knee_arm"
+   ]
+  },
+  {
+   "q": "I don't use my legs enough",
+   "expected": [
+    "knees",
+    "timing",
+    "line_drive_knee_arm",
+    "one_rise"
+   ],
+   "keyword": [
+    "knees"
+   ],
+   "embedding": [
+    "timing",
+    "line_drive_knee_arm",
+    "fatigue_range"
+   ],
+   "hybrid": [
+    "knees",
+    "timing",
+    "line_drive_knee_arm"
+   ],
+   "anchored": [
+    "timing",
+    "line_drive_knee_arm",
+    "fatigue_range"
+   ]
+  },
+  {
+   "q": "my legs and arms don't work together",
+   "expected": [
+    "timing",
+    "one_rise",
+    "line_drive_knee_arm"
+   ],
+   "keyword": [
+    "timing",
+    "knees"
+   ],
+   "embedding": [
+    "timing",
+    "one_rise",
+    "line_drive_knee_arm"
+   ],
+   "hybrid": [
+    "timing",
+    "knees",
+    "one_rise"
+   ],
+   "anchored": [
+    "timing",
+    "one_rise",
+    "line_drive_knee_arm"
+   ]
+  },
+  {
+   "q": "I shoot after I already landed",
+   "expected": [
+    "release_jump_timing",
+    "timing"
+   ],
+   "keyword": [],
+   "embedding": [
+    "drift_vs_landing",
+    "landing",
+    "jump_stop_base"
+   ],
+   "hybrid": [
+    "drift_vs_landing",
+    "landing",
+    "jump_stop_base"
+   ],
+   "anchored": [
+    "drift_vs_landing",
+    "landing",
+    "jump_stop_base"
+   ]
+  },
+  {
+   "q": "should I let go of the ball at the top of my jump",
+   "expected": [
+    "release_jump_timing"
+   ],
+   "keyword": [
+    "release_jump_timing",
+    "preparation",
+    "landing"
+   ],
+   "embedding": [
+    "release_jump_timing",
+    "release_height",
+    "landing"
+   ],
+   "hybrid": [
+    "release_jump_timing",
+    "landing",
+    "preparation"
+   ],
+   "anchored": [
+    "release_jump_timing",
+    "release_height",
+    "landing"
+   ]
+  },
+  {
+   "q": "I flick my wrist but nothing happens",
+   "expected": [
+    "finish",
+    "elbow_wrist_sequence",
+    "wrist_speed_evidence"
+   ],
+   "keyword": [
+    "release"
+   ],
+   "embedding": [
+    "wrist_speed_evidence",
+    "elbow_wrist_sequence",
+    "release"
+   ],
+   "hybrid": [
+    "release",
+    "wrist_speed_evidence",
+    "elbow_wrist_sequence"
+   ],
+   "anchored": [
+    "wrist_speed_evidence",
+    "elbow_wrist_sequence",
+    "release"
+   ]
+  },
+  {
+   "q": "how long should I hold my hand up after the shot",
+   "expected": [
+    "hold_finish",
+    "finish"
+   ],
+   "keyword": [
+    "release",
+    "finish",
+    "distance"
+   ],
+   "embedding": [
+    "preparation",
+    "forearm_support",
+    "timing"
+   ],
+   "hybrid": [
+    "release",
+    "finish",
+    "distance"
+   ],
+   "anchored": [
+    "preparation",
+    "forearm_support",
+    "timing"
+   ]
+  },
+  {
+   "q": "my follow through is stiff",
+   "expected": [
+    "soft_finish",
+    "finish"
+   ],
+   "keyword": [
+    "finish"
+   ],
+   "embedding": [
+    "soft_finish",
+    "hold_finish",
+    "finish"
+   ],
+   "hybrid": [
+    "finish",
+    "soft_finish",
+    "hold_finish"
+   ],
+   "anchored": [
+    "finish",
+    "soft_finish",
+    "hold_finish"
+   ]
+  },
+  {
+   "q": "I fall backwards when I shoot",
+   "expected": [
+    "landing",
+    "drift_vs_landing"
+   ],
+   "keyword": [],
+   "embedding": [
+    "timing",
+    "stance",
+    "mechanics"
+   ],
+   "hybrid": [
+    "timing",
+    "stance",
+    "mechanics"
+   ],
+   "anchored": [
+    "timing",
+    "stance",
+    "mechanics"
+   ]
+  },
+  {
+   "q": "I jump forward when I shoot",
+   "expected": [
+    "drift_vs_landing",
+    "landing"
+   ],
+   "keyword": [
+    "landing"
+   ],
+   "embedding": [
+    "timing",
+    "stance",
+    "drift_vs_landing"
+   ],
+   "hybrid": [
+    "landing",
+    "timing",
+    "stance"
+   ],
+   "anchored": [
+    "landing",
+    "timing",
+    "stance"
+   ]
+  },
+  {
+   "q": "I lose my balance on the shot",
+   "expected": [
+    "stable_base",
+    "landing",
+    "stance"
+   ],
+   "keyword": [
+    "stance"
+   ],
+   "embedding": [
+    "stance",
+    "timing",
+    "jump_stop_base"
+   ],
+   "hybrid": [
+    "stance",
+    "timing",
+    "jump_stop_base"
+   ],
+   "anchored": [
+    "stance",
+    "timing",
+    "jump_stop_base"
+   ]
+  },
+  {
+   "q": "how far apart should my feet be",
+   "expected": [
+    "stance",
+    "stable_base",
+    "open_stance"
+   ],
+   "keyword": [
+    "stance",
+    "landing"
+   ],
+   "embedding": [
+    "open_stance",
+    "staggered_feet",
+    "stance"
+   ],
+   "hybrid": [
+    "stance",
+    "landing",
+    "open_stance"
+   ],
+   "anchored": [
+    "open_stance",
+    "staggered_feet",
+    "stance"
+   ]
+  },
+  {
+   "q": "is it ok that one foot is in front of the other",
+   "expected": [
+    "staggered_feet"
+   ],
+   "keyword": [],
+   "embedding": [
+    "staggered_feet",
+    "open_stance",
+    "stable_base"
+   ],
+   "hybrid": [
+    "staggered_feet",
+    "open_stance",
+    "stable_base"
+   ],
+   "anchored": [
+    "staggered_feet",
+    "open_stance",
+    "stable_base"
+   ]
+  },
+  {
+   "q": "should my toes point at the basket",
+   "expected": [
+    "open_stance",
+    "stance"
+   ],
+   "keyword": [],
+   "embedding": [
+    "drift_vs_landing",
+    "target_choices",
+    "preparation"
+   ],
+   "hybrid": [
+    "drift_vs_landing",
+    "target_choices",
+    "preparation"
+   ],
+   "anchored": [
+    "drift_vs_landing",
+    "target_choices",
+    "preparation"
+   ]
+  },
+  {
+   "q": "where should I look when I shoot",
+   "expected": [
+    "target_choices"
+   ],
+   "keyword": [],
+   "embedding": [
+    "target_choices",
+    "mechanics",
+    "routine"
+   ],
+   "hybrid": [
+    "target_choices",
+    "mechanics",
+    "routine"
+   ],
+   "anchored": [
+    "target_choices",
+    "mechanics",
+    "routine"
+   ]
+  },
+  {
+   "q": "should I aim for the front or the back of the rim",
+   "expected": [
+    "target_choices"
+   ],
+   "keyword": [
+    "target_choices"
+   ],
+   "embedding": [
+    "target_choices",
+    "launch_vs_entry",
+    "long_miss"
+   ],
+   "hybrid": [
+    "target_choices",
+    "launch_vs_entry",
+    "long_miss"
+   ],
+   "anchored": [
+    "target_choices",
+    "launch_vs_entry",
+    "long_miss"
+   ]
+  },
+  {
+   "q": "my shot is too flat",
+   "expected": [
+    "arc_tradeoff",
+    "launch_vs_entry"
+   ],
+   "keyword": [
+    "distance"
+   ],
+   "embedding": [
+    "short_miss",
+    "youth_equipment",
+    "timing"
+   ],
+   "hybrid": [
+    "distance",
+    "short_miss",
+    "youth_equipment"
+   ],
+   "anchored": [
+    "distance",
+    "short_miss",
+    "youth_equipment"
+   ]
+  },
+  {
+   "q": "should I shoot with a higher arc",
+   "expected": [
+    "arc_tradeoff",
+    "launch_vs_entry"
+   ],
+   "keyword": [
+    "distance"
+   ],
+   "embedding": [
+    "arc_tradeoff",
+    "knee_dip_depth",
+    "distance_release_speed"
+   ],
+   "hybrid": [
+    "distance",
+    "arc_tradeoff",
+    "knee_dip_depth"
+   ],
+   "anchored": [
+    "arc_tradeoff",
+    "knee_dip_depth",
+    "distance_release_speed"
+   ]
+  },
+  {
+   "q": "the ball doesn't spin backwards",
+   "expected": [
+    "backspin_repeatability",
+    "spin_axis"
+   ],
+   "keyword": [
+    "preparation",
+    "release"
+   ],
+   "embedding": [
+    "spin_axis",
+    "backspin_repeatability",
+    "side_spin_hypothesis"
+   ],
+   "hybrid": [
+    "preparation",
+    "release",
+    "spin_axis"
+   ],
+   "anchored": [
+    "spin_axis",
+    "backspin_repeatability",
+    "side_spin_hypothesis"
+   ]
+  },
+  {
+   "q": "my ball spins sideways in the air",
+   "expected": [
+    "side_spin_hypothesis",
+    "spin_axis"
+   ],
+   "keyword": [
+    "side_spin_hypothesis",
+    "preparation"
+   ],
+   "embedding": [
+    "side_spin_hypothesis",
+    "lateral_miss",
+    "spin_axis"
+   ],
+   "hybrid": [
+    "side_spin_hypothesis",
+    "preparation",
+    "lateral_miss"
+   ],
+   "anchored": [
+    "side_spin_hypothesis",
+    "lateral_miss",
+    "spin_axis"
+   ]
+  },
+  {
+   "q": "how do I shoot from further away",
+   "expected": [
+    "range_ladder",
+    "distance",
+    "range_limit"
+   ],
+   "keyword": [
+    "distance"
+   ],
+   "embedding": [
+    "range_ladder",
+    "range_limit",
+    "distance_release_speed"
+   ],
+   "hybrid": [
+    "distance",
+    "range_ladder",
+    "range_limit"
+   ],
+   "anchored": [
+    "range_ladder",
+    "range_limit",
+    "distance_release_speed"
+   ]
+  },
+  {
+   "q": "I can't reach the three point line",
+   "expected": [
+    "three_point_loading",
+    "range_limit",
+    "range_ladder"
+   ],
+   "keyword": [
+    "distance"
+   ],
+   "embedding": [
+    "youth_equipment",
+    "short_miss",
+    "range_limit"
+   ],
+   "hybrid": [
+    "distance",
+    "youth_equipment",
+    "short_miss"
+   ],
+   "anchored": [
+    "youth_equipment",
+    "short_miss",
+    "range_limit"
+   ]
+  },
+  {
+   "q": "how do I know my shooting range",
+   "expected": [
+    "range_limit"
+   ],
+   "keyword": [
+    "distance",
+    "arm",
+    "finish"
+   ],
+   "embedding": [
+    "routine",
+    "range_limit",
+    "fatigue_range"
+   ],
+   "hybrid": [
+    "distance",
+    "arm",
+    "finish"
+   ],
+   "anchored": [
+    "distance",
+    "routine",
+    "range_limit"
+   ]
+  },
+  {
+   "q": "can I shoot harder without the ball moving faster",
+   "expected": [
+    "power_vs_speed",
+    "distance_release_speed"
+   ],
+   "keyword": [
+    "preparation"
+   ],
+   "embedding": [
+    "distance_release_speed",
+    "power_vs_speed",
+    "individual"
+   ],
+   "hybrid": [
+    "preparation",
+    "distance_release_speed",
+    "power_vs_speed"
+   ],
+   "anchored": [
+    "distance_release_speed",
+    "power_vs_speed",
+    "individual"
+   ]
+  },
+  {
+   "q": "my last shots of practice are always worse",
+   "expected": [
+    "late_set_fatigue"
+   ],
+   "keyword": [
+    "routine"
+   ],
+   "embedding": [
+    "late_set_fatigue",
+    "routine",
+    "stance"
+   ],
+   "hybrid": [
+    "routine",
+    "late_set_fatigue",
+    "stance"
+   ],
+   "anchored": [
+    "late_set_fatigue",
+    "routine",
+    "stance"
+   ]
+  },
+  {
+   "q": "the ball feels heavy at the end of practice",
+   "expected": [
+    "late_set_fatigue",
+    "fatigue_range"
+   ],
+   "keyword": [
+    "preparation",
+    "routine"
+   ],
+   "embedding": [
+    "late_set_fatigue",
+    "grip_pressure",
+    "mental_fatigue"
+   ],
+   "hybrid": [
+    "preparation",
+    "routine",
+    "late_set_fatigue"
+   ],
+   "anchored": [
+    "late_set_fatigue",
+    "grip_pressure",
+    "mental_fatigue"
+   ]
+  },
+  {
+   "q": "I get tired mentally and stop focusing on free throws",
+   "expected": [
+    "mental_fatigue"
+   ],
+   "keyword": [
+    "routine"
+   ],
+   "embedding": [
+    "mental_fatigue",
+    "routine_pressure",
+    "free_throw_load_control"
+   ],
+   "hybrid": [
+    "routine",
+    "mental_fatigue",
+    "routine_pressure"
+   ],
+   "anchored": [
+    "mental_fatigue",
+    "routine_pressure",
+    "free_throw_load_control"
+   ]
+  },
+  {
+   "q": "my form looks the same when I'm tired but I miss more",
+   "expected": [
+    "fatigue_without_form_change"
+   ],
+   "keyword": [
+    "individual"
+   ],
+   "embedding": [
+    "late_set_fatigue",
+    "fatigue_range",
+    "fatigue_without_form_change"
+   ],
+   "hybrid": [
+    "individual",
+    "late_set_fatigue",
+    "fatigue_range"
+   ],
+   "anchored": [
+    "late_set_fatigue",
+    "fatigue_range",
+    "fatigue_without_form_change"
+   ]
+  },
+  {
+   "q": "what should I do to warm up",
+   "expected": [
+    "neuromuscular_warmup",
+    "landing_warmup"
+   ],
+   "keyword": [],
+   "embedding": [
+    "neuromuscular_warmup",
+    "landing_warmup",
+    "advanced_routine"
+   ],
+   "hybrid": [
+    "neuromuscular_warmup",
+    "landing_warmup",
+    "advanced_routine"
+   ],
+   "anchored": [
+    "neuromuscular_warmup",
+    "landing_warmup",
+    "advanced_routine"
+   ]
+  },
+  {
+   "q": "my shoulder hurts when I shoot",
+   "expected": [
+    "movement_comfort",
+    "safety"
+   ],
+   "keyword": [],
+   "embedding": [
+    "movement_comfort",
+    "safety",
+    "timing"
+   ],
+   "hybrid": [
+    "movement_comfort",
+    "safety",
+    "timing"
+   ],
+   "anchored": [
+    "movement_comfort",
+    "safety",
+    "timing"
+   ]
+  },
+  {
+   "q": "my knee aches after shooting practice",
+   "expected": [
+    "movement_comfort",
+    "safety"
+   ],
+   "keyword": [
+    "knees",
+    "arm",
+    "finish"
+   ],
+   "embedding": [
+    "knee_dip_depth",
+    "safety",
+    "line_drive_knee_arm"
+   ],
+   "hybrid": [
+    "knees",
+    "routine",
+    "arm"
+   ],
+   "anchored": [
+    "knee_dip_depth",
+    "safety",
+    "line_drive_knee_arm"
+   ]
+  },
+  {
+   "q": "my son is 9, what ball should he use",
+   "expected": [
+    "youth_equipment"
+   ],
+   "keyword": [
+    "preparation"
+   ],
+   "embedding": [
+    "youth_equipment",
+    "one_cue_youth",
+    "grip_pressure"
+   ],
+   "hybrid": [
+    "preparation",
+    "youth_equipment",
+    "one_cue_youth"
+   ],
+   "anchored": [
+    "youth_equipment",
+    "one_cue_youth",
+    "grip_pressure"
+   ]
+  },
+  {
+   "q": "how many days a week should a kid practice shooting",
+   "expected": [
+    "youth_rest"
+   ],
+   "keyword": [
+    "arm",
+    "finish",
+    "routine"
+   ],
+   "embedding": [
+    "youth_rest",
+    "routine",
+    "youth_equipment"
+   ],
+   "hybrid": [
+    "routine",
+    "arm",
+    "finish"
+   ],
+   "anchored": [
+    "youth_rest",
+    "routine",
+    "youth_equipment"
+   ]
+  },
+  {
+   "q": "should I practice the same shot over and over or mix it up",
+   "expected": [
+    "blocked_practice",
+    "variable_practice"
+   ],
+   "keyword": [
+    "routine"
+   ],
+   "embedding": [
+    "routine",
+    "variable_practice",
+    "blocked_practice"
+   ],
+   "hybrid": [
+    "routine",
+    "variable_practice",
+    "blocked_practice"
+   ],
+   "anchored": [
+    "routine",
+    "variable_practice",
+    "blocked_practice"
+   ]
+  },
+  {
+   "q": "how do I know if my practice actually worked",
+   "expected": [
+    "retention_test"
+   ],
+   "keyword": [
+    "routine"
+   ],
+   "embedding": [
+    "retention_test",
+    "routine",
+    "failed_cue_reassessment"
+   ],
+   "hybrid": [
+    "routine",
+    "retention_test",
+    "failed_cue_reassessment"
+   ],
+   "anchored": [
+    "retention_test",
+    "routine",
+    "failed_cue_reassessment"
+   ]
+  },
+  {
+   "q": "the tip you gave me didn't help",
+   "expected": [
+    "failed_cue_reassessment"
+   ],
+   "keyword": [],
+   "embedding": [
+    "failed_cue_reassessment",
+    "one_cue_youth",
+    "long_miss"
+   ],
+   "hybrid": [
+    "failed_cue_reassessment",
+    "one_cue_youth",
+    "long_miss"
+   ],
+   "anchored": [
+    "failed_cue_reassessment",
+    "one_cue_youth",
+    "long_miss"
+   ]
+  },
+  {
+   "q": "my shot looks weird but it goes in, should I change it",
+   "expected": [
+    "unconventional_maintain",
+    "individual"
+   ],
+   "keyword": [],
+   "embedding": [
+    "unconventional_maintain",
+    "individual",
+    "range_limit"
+   ],
+   "hybrid": [
+    "unconventional_maintain",
+    "individual",
+    "range_limit"
+   ],
+   "anchored": [
+    "unconventional_maintain",
+    "individual",
+    "range_limit"
+   ]
+  },
+  {
+   "q": "should I copy how NBA players shoot",
+   "expected": [
+    "individual",
+    "between_vs_within",
+    "sample_specific_form",
+    "individual_coordination"
+   ],
+   "keyword": [],
+   "embedding": [
+    "individual",
+    "individual_coordination",
+    "mechanics"
+   ],
+   "hybrid": [
+    "individual",
+    "individual_coordination",
+    "mechanics"
+   ],
+   "anchored": [
+    "individual",
+    "individual_coordination",
+    "mechanics"
+   ]
+  },
+  {
+   "q": "what should I think about while I shoot",
+   "expected": [
+    "external_focus"
+   ],
+   "keyword": [],
+   "embedding": [
+    "mechanics",
+    "routine",
+    "stance"
+   ],
+   "hybrid": [
+    "mechanics",
+    "routine",
+    "stance"
+   ],
+   "anchored": [
+    "mechanics",
+    "routine",
+    "stance"
+   ]
+  },
+  {
+   "q": "I rush my shot when I catch the ball",
+   "expected": [
+    "rushed_catch",
+    "catch_ready"
+   ],
+   "keyword": [
+    "preparation"
+   ],
+   "embedding": [
+    "rushed_catch",
+    "catch_ready",
+    "step_in"
+   ],
+   "hybrid": [
+    "preparation",
+    "rushed_catch",
+    "catch_ready"
+   ],
+   "anchored": [
+    "rushed_catch",
+    "catch_ready",
+    "step_in"
+   ]
+  },
+  {
+   "q": "how do I get ready before I get the pass",
+   "expected": [
+    "catch_ready"
+   ],
+   "keyword": [],
+   "embedding": [
+    "catch_ready",
+    "stable_base",
+    "self_pass_transfer"
+   ],
+   "hybrid": [
+    "catch_ready",
+    "stable_base",
+    "self_pass_transfer"
+   ],
+   "anchored": [
+    "catch_ready",
+    "stable_base",
+    "self_pass_transfer"
+   ]
+  },
+  {
+   "q": "how do I shoot after dribbling",
+   "expected": [
+    "pullup_gather"
+   ],
+   "keyword": [],
+   "embedding": [
+    "screen_shooting",
+    "fake_to_pullup",
+    "pullup_gather"
+   ],
+   "hybrid": [
+    "screen_shooting",
+    "fake_to_pullup",
+    "pullup_gather"
+   ],
+   "anchored": [
+    "screen_shooting",
+    "fake_to_pullup",
+    "pullup_gather"
+   ]
+  },
+  {
+   "q": "how can I practice shooting at home without a hoop",
+   "expected": [
+    "no_basket_delivery"
+   ],
+   "keyword": [
+    "arm",
+    "finish",
+    "routine"
+   ],
+   "embedding": [
+    "no_basket_delivery",
+    "self_pass_transfer",
+    "one_hand_isolation"
+   ],
+   "hybrid": [
+    "routine",
+    "arm",
+    "finish"
+   ],
+   "anchored": [
+    "no_basket_delivery",
+    "self_pass_transfer",
+    "one_hand_isolation"
+   ]
+  },
+  {
+   "q": "when should I use the backboard",
+   "expected": [
+    "bank",
+    "bank_target"
+   ],
+   "keyword": [
+    "bank"
+   ],
+   "embedding": [
+    "bank",
+    "bank_target",
+    "target_choices"
+   ],
+   "hybrid": [
+    "bank",
+    "bank_target",
+    "target_choices"
+   ],
+   "anchored": [
+    "bank",
+    "bank_target",
+    "target_choices"
+   ]
+  },
+  {
+   "q": "is it better to start close to the basket",
+   "expected": [
+    "close_first"
+   ],
+   "keyword": [],
+   "embedding": [
+    "close_first",
+    "landing",
+    "target_choices"
+   ],
+   "hybrid": [
+    "close_first",
+    "landing",
+    "target_choices"
+   ],
+   "anchored": [
+    "close_first",
+    "landing",
+    "target_choices"
+   ]
+  },
+  {
+   "q": "is a free throw different from a jump shot",
+   "expected": [
+    "free_throw_jump_comparison"
+   ],
+   "keyword": [
+    "routine",
+    "landing",
+    "individual"
+   ],
+   "embedding": [
+    "free_throw_jump_comparison",
+    "free_throw",
+    "free_throw_load_control"
+   ],
+   "hybrid": [
+    "individual",
+    "landing",
+    "routine"
+   ],
+   "anchored": [
+    "free_throw_jump_comparison",
+    "free_throw",
+    "free_throw_load_control"
+   ]
+  },
+  {
+   "q": "my phone video is blurry, does that matter",
+   "expected": [
+    "recording"
+   ],
+   "keyword": [
+    "recording"
+   ],
+   "embedding": [
+    "recording",
+    "power_vs_speed",
+    "stable_base"
+   ],
+   "hybrid": [
+    "recording",
+    "power_vs_speed",
+    "stable_base"
+   ],
+   "anchored": [
+    "recording",
+    "power_vs_speed",
+    "stable_base"
+   ]
+  },
+  {
+   "q": "where should I put the camera",
+   "expected": [
+    "recording"
+   ],
+   "keyword": [
+    "recording"
+   ],
+   "embedding": [
+    "spot_map",
+    "recording",
+    "target_choices"
+   ],
+   "hybrid": [
+    "recording",
+    "spot_map",
+    "target_choices"
+   ],
+   "anchored": [
+    "spot_map",
+    "recording",
+    "target_choices"
+   ]
+  },
+  {
+   "q": "how many points is a free throw",
+   "expected": [
+    "scoring",
+    "free_throw"
+   ],
+   "keyword": [
+    "routine",
+    "scoring"
+   ],
+   "embedding": [
+    "free_throw",
+    "scoring",
+    "foul_line_sequence"
+   ],
+   "hybrid": [
+    "scoring",
+    "routine",
+    "free_throw"
+   ],
+   "anchored": [
+    "free_throw",
+    "scoring",
+    "foul_line_sequence"
+   ]
+  }
+ ]
+}

@@ -107,14 +107,14 @@ def save_profile(prefix, key):
 
 
 SEXES = {"": "Prefer not to say", "female": "Female", "male": "Male"}
-PROFILE_HELP = ("Age and sex are optional. Sharing them helps the AI coach give more accurate feedback, "
+PROFILE_HELP = ("Age and gender are optional. Sharing them helps the AI coach give more accurate feedback, "
                 "for example the right ball size, shooting range and practice load for you.")
 
 
 def profile_fields(key, age=None, sex=None):
     st.number_input("Age (optional)", min_value=5, max_value=100, step=1, value=age, key=f"{key}_age",
                     placeholder="Not given")
-    st.selectbox("Sex (optional)", list(SEXES), index=list(SEXES).index(sex or ""), format_func=SEXES.get,
+    st.selectbox("Gender (optional)", list(SEXES), index=list(SEXES).index(sex or ""), format_func=SEXES.get,
                  key=f"{key}_sex")
 
 
@@ -180,6 +180,20 @@ def accuracy_label(session):
     return f"{value:g}%" if value is not None else "Unavailable"
 
 
+def practice_totals(sessions):
+    """Attempts, makes and misses summed over all of the player's sessions."""
+    return {"attempts": sum(item.get("shot_count") or 0 for item in sessions),
+            "made": sum(item.get("made") or 0 for item in sessions),
+            "missed": sum(item.get("missed") or 0 for item in sessions)}
+
+
+def overall_accuracy_label(totals):
+    """Makes as a share of all detected attempts."""
+    if not totals["attempts"]:
+        return "Unavailable"
+    return f"{round(100 * totals['made'] / totals['attempts'], 1):g}%"
+
+
 def recording_label(recording):
     return recording["name"] or recording["video_id"]
 
@@ -220,10 +234,15 @@ def home_page(sessions, players):
     st.subheader("Practice history")
     if sessions:
         with st.container(key="practice_overview"):
-            first, second, third = st.columns(3)
-            first.metric("Sessions", len(sessions))
-            second.metric("Detected attempts", sum(item["shot_count"] for item in sessions))
-            third.metric("Latest session accuracy", accuracy_label(sessions[0]), help="Uses known outcomes only.")
+            totals = practice_totals(sessions)
+            columns = st.columns(5)
+            columns[0].metric("Sessions", len(sessions))
+            columns[1].metric("Detected attempts", totals["attempts"])
+            columns[2].metric("Makes", totals["made"])
+            columns[3].metric("Misses", totals["missed"])
+            columns[4].metric("Overall accuracy", overall_accuracy_label(totals),
+                              help="Makes divided by all detected attempts, across every session. "
+                                   "Attempts with an unknown result count as attempts.")
         st.subheader("Recent sessions")
         session_cards(sessions[:3], "recent")
         if len(sessions) > 3:
