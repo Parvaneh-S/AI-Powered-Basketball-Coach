@@ -162,9 +162,27 @@ def amount(value, unit):
     return f"{value:.0f}" if unit in ("degrees", "ms") else f"{value:g}"
 
 
+FALLBACK_LABEL = "⚠ The AI coach couldn't answer this time, so this is a basic answer from your saved data."
+SAFETY_LABEL = ("🛡 Safety answer: for pain or discomfort, ShotCoach always gives this fixed advice "
+                "instead of AI coaching.")
+
+
+def answer_source_label(provenance):
+    """A label for answers the AI did not write: a fallback, or the fixed safety answer for pain."""
+    provenance = provenance or {}
+    if provenance.get("source") == "fallback":
+        return FALLBACK_LABEL
+    if provenance.get("reason") == "pain_safety_response":
+        return SAFETY_LABEL
+    return None
+
+
 def render_response(result, player, api_url, key, practice_link=None):
     """Render one coaching reply. With `practice_link`, a recommended practice is shown as a compact
     card with a link to the separate practice panel."""
+    # Say plainly when the AI did not write this answer, so it is never mistaken for the AI coach's own.
+    if label := answer_source_label(result.get("provenance")):
+        st.caption(label)
     st.write(result["message"])
     observations = result.get("strengths", []) + result.get("observations", [])
     refs = {ref["id"]: ref for ref in result.get("video_references", [])}

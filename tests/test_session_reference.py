@@ -295,3 +295,31 @@ def test_angles_from_an_unreliable_release_or_pose_are_left_out():
     assert measurement(squat, "min_knee_angle")["status"] == "unreliable"
     assert measurement(squat, "knee_angle_range")["status"] == "unreliable"
     assert measurement(squat, "release_elbow_angle")["status"] == "valid"
+
+
+def test_answers_the_ai_did_not_write_are_labelled():
+    from frontend.coaching import FALLBACK_LABEL, SAFETY_LABEL, answer_source_label
+
+    assert answer_source_label({"source": "fallback", "reason": "provider_error"}) == FALLBACK_LABEL
+    assert answer_source_label({"source": "fallback", "reason": "model_not_configured"}) == FALLBACK_LABEL
+    assert answer_source_label({"source": "bypassed", "reason": "pain_safety_response"}) == SAFETY_LABEL
+    # The AI's own answers, and "I couldn't open that recording" messages, get no label.
+    assert answer_source_label({"source": "gemini_authored"}) is None
+    assert answer_source_label({"source": "gemini_repaired"}) is None
+    assert answer_source_label({"source": "bypassed", "reason": "selection_unavailable"}) is None
+    assert answer_source_label(None) is None
+
+
+def test_labels_are_shown_in_the_chat():
+    from streamlit.testing.v1 import AppTest
+
+    for question, label in (("How many shots have I made in total?", "⚠ The AI coach couldn't answer"),
+                            ("My elbow hurts when I shoot.", "🛡 Safety answer")):
+        result = coach(PLAYER, question, shots=two_sessions(), persist=False, multimodal=False,
+                       memory_state=("", empty_memory()))
+        app = AppTest.from_string(
+            "from frontend.coaching import render_response\n"
+            f"render_response({result.model_dump(mode='json')!r}, 'Fixture', 'unused', 'test')"
+        ).run()
+        assert not app.exception
+        assert app.caption[0].value.startswith(label), question
