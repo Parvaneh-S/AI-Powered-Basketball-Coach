@@ -1,3 +1,8 @@
+import logging
+import os
+from contextlib import asynccontextmanager
+
+from backend.app.agent.memory import clear_all_memory
 from typing import Literal
 
 from backend.app.database.shot_history import (
@@ -41,6 +46,7 @@ from uuid import uuid4
 from backend.app.ml.form_profile import (
     build_form_profile,
 )
+from backend.app.shot_detection.auto_segment import ShotNotFoundError
 from backend.app.pipeline.video_input import (
     SUPPORTED_EXTENSIONS,
     UnsupportedVideoError,
@@ -58,14 +64,32 @@ from fastapi import FastAPI, HTTPException, Request
 # Load environment variables
 load_dotenv()
 
+LOGGER = logging.getLogger(__name__)
+
 # Project root
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUTS_DIR = ROOT / "outputs"
+
+def reset_memory_on_start():
+    """Testing phase: start every backend run without the coach's saved memory (advice, practice
+    suggestions, player reports, goals, experience and preferences). Players, sessions and shots are
+    kept. Set SHOTCOACH_RESET_MEMORY_ON_START=0 in .env to keep the memory between runs."""
+    return os.getenv("SHOTCOACH_RESET_MEMORY_ON_START", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    if reset_memory_on_start():
+        cleared = clear_all_memory()
+        LOGGER.info("Cleared saved coaching memory for %d player(s) on start", cleared)
+    yield
+
 
 app = FastAPI(
     title="AI Basketball ShotCoach API",
     description="Backend API for basketball shot analysis and AI coaching",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 
@@ -411,7 +435,8 @@ def run_analysis_job(analyze, job_id, video_path, player_name, shooting_arm,
         update_job(job_id, status="completed", result=summary)
 
     except (InvalidSessionError, UnsupportedVideoError,
-            DuplicateVideoError, NoShotsFoundError, WrongUploadModeError) as exc:
+            DuplicateVideoError, NoShotsFoundError, ShotNotFoundError,
+            WrongUploadModeError) as exc:
         update_job(job_id, status="failed", error=str(exc))
 
     except Exception:

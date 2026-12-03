@@ -24,7 +24,7 @@ from backend.app.agent.provider import (
 )
 from backend.app.agent.player_input import player_update
 from backend.app.agent.response import CLARIFICATIONS, CoachAnswer, CoachingResponse, Decision, Observation, Practice
-from backend.app.agent.session_reference import player_session_numbers, session_from_question
+from backend.app.agent.session_reference import player_session_names, player_session_numbers, session_from_question
 
 load_dotenv()
 
@@ -860,7 +860,8 @@ def coach(player_name, question, *, selected=None, comparison=(), history=(), mu
     if session_id is None and not selected and not comparison:
         # "All practice": a question about "my last session" or "session 2"
         # uses that session (the player's own numbering, not the database id).
-        session_id = session_from_question(question, player_session_numbers(player_name, shots or ()))
+        session_id = session_from_question(question, player_session_numbers(player_name, shots or ()),
+                                           player_session_names(player_name))
     ctx = EvidenceContext(player_name, question, selected, comparison, history, memory, session_id=session_id, shots=shots)
     trace = CoachingTrace()
     try:

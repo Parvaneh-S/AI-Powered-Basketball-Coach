@@ -87,6 +87,18 @@ def require_file(path: Path):
         )
 
 
+def frame_height(video_path):
+    """The video's frame height in pixels, or None if it cannot be read."""
+    import cv2
+
+    capture = cv2.VideoCapture(str(video_path))
+    try:
+        height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
+    finally:
+        capture.release()
+    return height or None
+
+
 def prepare_hoop_tracking(video_path, output_dir):
     if os.getenv("ROBOFLOW_API_KEY"):
         try:
@@ -312,6 +324,8 @@ def process_single_shot_video(
         output_path=(
             output_dir / "predicted_shot_events.json"
         ),
+        shooting_arm=shooting_arm,
+        frame_height=frame_height(stored_video),
     )
 
     require_file(

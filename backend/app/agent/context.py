@@ -23,7 +23,9 @@ from backend.app.agent.resources import (
     REVIEWED_ON,
 )
 from backend.app.agent.retrieval import CoachingTools
-from backend.app.agent.session_reference import player_session_numbers, session_id_for_number
+from backend.app.agent.session_reference import (
+    named_session_spans, player_session_names, player_session_numbers, sessions_in_question,
+)
 from backend.app.agent.session_analysis import representative_pair
 from backend.app.agent.annotations import Focus
 from backend.app.agent.video import angle_file, video_source
@@ -190,6 +192,19 @@ class EvidenceContext:
             self.intent = "shot"
         if comparison and self.intent != "pain":
             self.intent = "compare"
+        # "Compare Multi Session 1 with Multi Shots 2" or "session 1 vs session 3": the sessions the
+        # player names, by their own names or numbers, in recorded order. Two of them make a
+        # session comparison, unless the question is about particular shots in them.
+        session_names = player_session_names(player)
+        named_sessions = sessions_in_question(question, player_session_numbers(player, self.tools.shots),
+                                              session_names)
+        recorded = list(dict.fromkeys(shot.session_id for shot in self.tools.shots))
+        named_sessions.sort(key=lambda value: recorded.index(value) if value in recorded else len(recorded))
+        # Shot numbers are read without session names, so "Multi Shots 2" is not shot 2.
+        without_session_names = named_session_spans(question, session_names)[1]
+        if (len(named_sessions) >= 2 and not comparison and self.intent in (None, "compare", "shot")
+                and not re.search(r"\b(?:attempt|shot)s?\s*#?\d", without_session_names, re.I)):
+            self.intent = "progress"
         self.visual_consistency = bool(CONSISTENCY.search(question)) and self.intent in ("compare", "visual")
         self.visual_outcome_pair = bool(OUTCOME_PAIR.search(question)) and self.intent in ("compare", "visual")
         self.session_assessment = (
@@ -230,10 +245,7 @@ class EvidenceContext:
             self.easier_topic = self.focus["knowledge_id"]
         self.progress_records = {}
         # "Session 2" is the player's own numbering, mapped here to the database id.
-        session_numbers = player_session_numbers(player, self.tools.shots) if self.intent == "progress" else {}
-        self.session_pair = tuple(dict.fromkeys(session_id_for_number(value, session_numbers) for match in re.findall(
-            r"\bsessions?\s*#?(\d+)\b(?:\s+(?:and|vs\.?|versus|&)\s*#?(\d+)\b)?", question, re.I,
-        ) for value in match if value)) if self.intent == "progress" else ()
+        self.session_pair = tuple(named_sessions) if self.intent == "progress" else ()
         self.comparison_camera = ("changed" if re.search(
             r"\bdifferent (?:camera(?: angle| view)?|viewpoint)|\bcamera (?:angle |view )?changed\b", question, re.I,
         ) else "unknown")
@@ -254,7 +266,7 @@ class EvidenceContext:
         numbered = self.tools.recording_shots or self.tools.session_shots
         attempts = []
         numbers = re.findall(r"\b(?:attempt|shot)s?\s*#?(\d+)\b(?:\s+(?:and|vs\.?|versus|&)\s*#?(\d+)\b)?",
-                             question, re.I)
+                             without_session_names, re.I)
         for number in (part for match in numbers for part in match if part):
             matches = [shot for shot in numbered if shot.shot_number == int(number)]
             if len(matches) == 1 and matches[0] not in attempts:

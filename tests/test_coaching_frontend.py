@@ -42,6 +42,7 @@ def use_player(frontend, name):
     if name in selector.options:
         selector.set_value(name)
     else:
+        frontend.button(key="sidebar_show_add_player").click().run(timeout=20)
         frontend.text_input(key="sidebar_new_player_name").set_value(name)
         frontend.button(key="sidebar_add_player").click()
     return frontend.run(timeout=20)

@@ -6,7 +6,7 @@ from functools import lru_cache
 from threading import Lock
 from uuid import uuid4
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.schema import CreateTable
@@ -95,6 +95,13 @@ def save_memory(player, revision, memory):
         )
     with SessionLocal.begin() as db:
         return db.execute(statement).rowcount == 1
+
+
+def clear_all_memory():
+    """Delete every player's saved coaching memory; returns how many players had one."""
+    _initialize()
+    with SessionLocal.begin() as db:
+        return db.execute(delete(CoachingMemory)).rowcount
 
 
 def reset_memory(player):

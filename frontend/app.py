@@ -93,6 +93,7 @@ def add_player(prefix):
     st.session_state[f"{key}_age"] = None
     st.session_state[f"{key}_sex"] = ""
     st.session_state.player_added = name
+    st.session_state[f"{prefix}_adding_player"] = False
     change_player(name)
 
 
@@ -140,13 +141,24 @@ def player_controls(players, prefix):
                 st.caption(PROFILE_HELP)
                 st.form_submit_button("Save profile", key=f"{prefix}_save_profile", icon=":material/save:",
                                       on_click=save_profile, args=(prefix, key))
-    with st.form(f"{prefix}_new_player", border=False):
-        st.markdown("**Add a player**")
-        st.text_input("Name", max_chars=100, key=f"{prefix}_new_player_name")
-        profile_fields(f"{prefix}_new_player")
-        st.caption(PROFILE_HELP)
-        st.form_submit_button("Add player", key=f"{prefix}_add_player", icon=":material/person_add:",
-                              on_click=add_player, args=(prefix,))
+    # With players to choose from, the add form stays folded behind a button; the first-run page
+    # ("start") has no one to choose yet, so it shows the form straight away.
+    adding = f"{prefix}_adding_player"
+    if prefix != "start" and not st.session_state.get(adding):
+        st.button("Add player", key=f"{prefix}_show_add_player", icon=":material/add:",
+                  on_click=st.session_state.__setitem__, args=(adding, True))
+    else:
+        with st.form(f"{prefix}_new_player", border=True):
+            st.markdown("**Add a player**")
+            st.text_input("Name", max_chars=100, key=f"{prefix}_new_player_name")
+            profile_fields(f"{prefix}_new_player")
+            st.caption(PROFILE_HELP)
+            add_column, cancel_column = st.columns(2)
+            add_column.form_submit_button("Add player", key=f"{prefix}_add_player", icon=":material/person_add:",
+                                          type="primary", on_click=add_player, args=(prefix,))
+            if prefix != "start":
+                cancel_column.form_submit_button("Cancel", key=f"{prefix}_cancel_add_player", type="tertiary",
+                                                 on_click=st.session_state.__setitem__, args=(adding, False))
     error = st.session_state.get("player_error")
     if error and error[0] == prefix:
         st.error(st.session_state.pop("player_error")[1])
