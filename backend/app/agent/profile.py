@@ -1,6 +1,23 @@
 """Adapt the team's existing form-profile model to the coach's evidence policy."""
 
-from backend.app.agent.evidence import FORM_FIELDS, comparable, measurement
+from backend.app.agent.evidence import FORM_FIELDS, comparable, flight_geometry, measurement, saved_flight
+
+# Where a side-on clip saw the missed ball come down, relative to the rim centre.
+MISS_DIRECTIONS = {"before_rim_centre": "short", "beyond_rim_centre": "long"}
+
+
+def miss_direction(shot):
+    """'short' or 'long' for a miss seen from the side, otherwise None (direction unknown)."""
+
+    if shot.outcome != "missed":
+        return None
+    outcome, points = saved_flight(shot)
+    if not outcome:
+        return None
+    geometry = flight_geometry(shot, outcome, points or []) or {}
+    if geometry.get("camera_view_estimate") != "side_on_likely":
+        return None
+    return MISS_DIRECTIONS.get(geometry.get("crossing_side_along_travel"))
 
 
 def personal_profile(shots, anchor=None):
@@ -18,7 +35,8 @@ def personal_profile(shots, anchor=None):
         features = dict(shot.analysis.get("biomechanics", {}))
         for field in FORM_FIELDS:
             features[field] = measurement(shot, field)["value"]
-        rows.append({"shot_id": shot.shot_id, "outcome": shot.outcome,
+        rows.append({"shot_id": shot.shot_id, "outcome": shot.outcome, "session_id": shot.session_id,
+                     "miss_direction": miss_direction(shot),
                      "features": features, "outcome_source": shot.outcome_source})
     result = compute_form_profile(rows)
     for field, feature in result["features"].items():
@@ -36,14 +54,11 @@ def personal_profile(shots, anchor=None):
             key=lambda item: -abs(item[1]),
         )
     ]
-    result["provenance"] = "Existing form_profile.make_vs_miss_bootstrap_bonferroni_v1"
+    result["provenance"] = f"Existing form_profile.{result['method']}"
     result["conditions"] = anchor.conditions if anchor else {}
     result["sample_shots"] = len(rows)
-    result["auto_label_count"] = sum(
-        row["outcome_source"] != "manual" and row["outcome"] in ("made", "missed") for row in rows
-    )
     result["caveats"] += [
         "Only recorded shot type and shooting arm are matched; distance, fatigue and camera equivalence may be unknown.",
-        "Automatic labels are experimental. Associations cannot establish causation.",
+        "Associations cannot establish causation.",
     ]
     return result

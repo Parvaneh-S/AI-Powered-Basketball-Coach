@@ -103,8 +103,9 @@ def test_matching_phases_across_sessions_and_player_labels():
         return coach("TestPlayer", "Show and compare elbow placement on my made and missed shots across sessions.",
                      selected=first.shot_id, shots=shots, persist=False, memory_state=("", empty_memory()))
 
-    assert not outcomes("auto").video_references
-    assert {ref["outcome"] for ref in outcomes("manual").video_references} == {"made", "missed"}
+    # Detected outcomes are as valid as the player's own labels.
+    for source in ("auto", "manual"):
+        assert {ref["outcome"] for ref in outcomes(source).video_references} == {"made", "missed"}
 
 
 def test_same_recording_comparison_uses_attempt_csv_and_absolute_timestamps(tmp_path, monkeypatch):

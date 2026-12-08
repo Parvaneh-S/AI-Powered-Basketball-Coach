@@ -1,14 +1,16 @@
 
-from datetime import date, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from backend.app.database.models import (
     Player,
     PracticeSession,
+    Recording,
     SessionLocal,
     Shot,
 )
+from backend.app.database.recordings import ensure_recordings
 
 
 class InvalidSessionError(ValueError):
@@ -52,7 +54,7 @@ def list_player_sessions(player_name):
                 Shot,
                 Shot.session_id == PracticeSession.id,
             )
-            .where(Player.name == player_name)
+            .where(Player.name == player_name, PracticeSession.removed_at.is_(None))
             .group_by(PracticeSession.id)
             .order_by(
                 PracticeSession.created_at.desc(),
@@ -87,6 +89,24 @@ def list_player_sessions(player_name):
         return sessions
 
 
+def remove_session(player_name, session_id):
+    ensure_recordings()
+    with SessionLocal.begin() as db:
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        session = db.scalar(select(PracticeSession).join(Player).where(
+            Player.name == player_name, PracticeSession.id == session_id,
+            PracticeSession.removed_at.is_(None),
+        ))
+        if session is None:
+            return False
+
+        db.execute(delete(Shot).where(Shot.session_id == session_id))
+        db.execute(delete(Recording).where(Recording.session_id == session_id))
+        # Keep the ID reserved so old links and requests cannot refer to a new session.
+        session.removed_at = datetime.now(timezone.utc)
+        return True
+
+
 def validate_session(player_name, session_id):
     """
     Check before processing that the chosen session exists
@@ -99,7 +119,7 @@ def validate_session(player_name, session_id):
     with SessionLocal() as db:
         session = db.get(PracticeSession, session_id)
 
-        if session is None:
+        if session is None or session.removed_at is not None:
             raise InvalidSessionError(
                 f"Session {session_id} does not exist."
             )
@@ -117,5 +137,6 @@ def owns_session(player_name, session_id):
     with SessionLocal() as db:
         statement = select(PracticeSession.id).join(Player).where(
             Player.name == player_name, PracticeSession.id == session_id,
+            PracticeSession.removed_at.is_(None),
         )
         return db.scalar(statement) is not None

@@ -63,9 +63,10 @@ def test_camera_change_unknown_outcomes_and_incompatible_conditions():
     shots[-1] = replace(shots[-1], outcome="unknown")
     answer = offline("Is my shooting form more consistent? The camera angle changed.", shots)
     assert answer.progress["assessment"]["consistency"] == "camera_changed"
-    assert answer.progress["assessment"]["accuracy"] == "insufficient"
+    # Session 2's outcomes came from the ball tracker; they count like the player's own labels.
+    assert answer.progress["assessment"]["accuracy"] == "higher"
     assert answer.progress["after"]["unknown"] == 1
-    assert "camera change" in answer.message and "too few confirmed outcomes" in answer.message
+    assert "camera change" in answer.message and "with a known result" in answer.message
     answer = offline("Compare sessions 1 and 2. The sets were from different distances.", shots)
     assert answer.progress["status"] == "no_comparable_sessions" and "different distances" in answer.message
     shots = [shot for shot in shots if shot.session_id == 1] + [synthetic_shot(99, session_id=2, arm="left")]

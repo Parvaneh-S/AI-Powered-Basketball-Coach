@@ -59,7 +59,7 @@ def test_precise_source_records_and_duplicate_catalog_checks():
     assert Counter(item.kind for item in RESOURCES)["video"] > len(RESOURCES) / 2
     for item in RESOURCES:
         url = urlsplit(item.url)
-        assert url.scheme == "https" and url.hostname in {"jr.nba.com", "www.usab.com", "pmc.ncbi.nlm.nih.gov"}
+        assert url.scheme == "https" and url.hostname in {"jr.nba.com", "www.usab.com", "pmc.ncbi.nlm.nih.gov", "youtu.be"}
         assert url.path.strip("/") and not url.query and not url.fragment
         assert set(item.topics) <= KNOWLEDGE.keys()
         assert item.organization and item.watch_for and item.skill_levels
@@ -132,3 +132,16 @@ def test_mocked_request_keeps_expanded_catalog_out_of_prompt():
     assert len(result_packet["principles"]) <= 2
     assert result_packet["principles"]["spin_axis"]["application"]
     assert result.knowledge_references[0]["id"] == "spin_axis"
+
+
+def test_research_question_from_a_female_player_includes_the_female_shooters_study():
+    from backend.app.agent.knowledge import KNOWLEDGE, search_knowledge
+
+    female = frozenset({"female"})
+    assert search_knowledge("research on shooting mechanics") == ["mechanics", "arm", "finish"]
+    found = search_knowledge("research on shooting mechanics", groups=female)
+    assert found[:2] == ["mechanics", "midrange_mechanics"]
+    assert "female shooters" in KNOWLEDGE["midrange_mechanics"]["source"]
+    # Only when research is asked for, and never on another topic.
+    assert search_knowledge("how do I bend my knees", groups=female) == search_knowledge("how do I bend my knees")
+    assert search_knowledge("is there a study on knee bend", groups=female) == ["knees"]

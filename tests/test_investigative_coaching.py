@@ -385,7 +385,9 @@ def test_video_card_is_a_learning_resource_without_catalog_exercise(side_on_miss
     assert card.id == "jrnba_two_hand_form" and card.creator == "Dale Ellis"
     assert card.relevance == "Watch how the knees and shooting arm extend together."
     assert card.exercise is None
-    assert card.thumbnail_url is None and card.embed_url is None  # nothing unverified is invented
+    # The YouTube copy embedded on the publisher's page: thumbnail and player for that exact video.
+    assert card.thumbnail_url == "https://i.ytimg.com/vi/lIezoHBdF-k/hqdefault.jpg"
+    assert card.embed_url == "https://www.youtube.com/watch?v=lIezoHBdF-k"
 
 
 def test_more_than_one_offered_video_with_its_own_note(side_on_miss):

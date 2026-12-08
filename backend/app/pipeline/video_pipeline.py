@@ -87,6 +87,18 @@ def require_file(path: Path):
         )
 
 
+def frame_height(video_path):
+    """The video's frame height in pixels, or None if it cannot be read."""
+    import cv2
+
+    capture = cv2.VideoCapture(str(video_path))
+    try:
+        height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
+    finally:
+        capture.release()
+    return height or None
+
+
 def prepare_hoop_tracking(video_path, output_dir):
     if os.getenv("ROBOFLOW_API_KEY"):
         try:
@@ -187,6 +199,7 @@ def process_single_shot_video(
     *,
     session_name: str | None = None,
     ball_arrival_frame: int | None = None,
+    progress=None,
 ) -> dict:
     """
     Run the complete basketball video-analysis pipeline
@@ -203,7 +216,15 @@ def process_single_shot_video(
     ball_arrival_frame: for such a clip, the frame where the
     ball reaches the hoop. Used to check that the recording
     was not paused or cut during the shot.
+
+    progress(stage, done, total): optional, called at each of
+    the nine steps so a background job can show how far it is.
     """
+
+    def step(number, label):
+        print(f"\n[{number}/9] {label}...")
+        if progress is not None:
+            progress(label, number - 1, 9)
 
     source_video = Path(video_path).resolve()
 
@@ -231,6 +252,9 @@ def process_single_shot_video(
     # A chosen session must exist and belong to this player.
     # None starts a new session.
     validate_session(player_name, session_id)
+
+    if progress is not None:
+        progress("Checking the video")
 
     # Stop early if this player already has this exact video,
     # before spending minutes on the analysis.
@@ -276,7 +300,7 @@ def process_single_shot_video(
     # 1. Pose estimation
     # --------------------------------------------------
 
-    print("\n[1/9] Running pose estimation...")
+    step(1, "Running pose estimation")
 
     process_video(
         input_path=stored_video,
@@ -293,13 +317,15 @@ def process_single_shot_video(
     # 2. Shot segmentation
     # --------------------------------------------------
 
-    print("\n[2/9] Detecting shot events...")
+    step(2, "Detecting shot events")
 
     detect_shot_events(
         csv_path=output_dir / "joint_angles.csv",
         output_path=(
             output_dir / "predicted_shot_events.json"
         ),
+        shooting_arm=shooting_arm,
+        frame_height=frame_height(stored_video),
     )
 
     require_file(
@@ -310,7 +336,7 @@ def process_single_shot_video(
     # 3. Ball detection
     # --------------------------------------------------
 
-    print("\n[3/9] Detecting basketball...")
+    step(3, "Detecting basketball")
 
     detect_basketball(
         video_path=stored_video,
@@ -326,7 +352,7 @@ def process_single_shot_video(
     #    uses the hoop to correct for camera movement)
     # --------------------------------------------------
 
-    print("\n[4/9] Detecting basketball hoop...")
+    step(4, "Detecting basketball hoop")
 
     prepare_hoop_tracking(stored_video, output_dir)
 
@@ -334,7 +360,7 @@ def process_single_shot_video(
     # 5. Ball tracking
     # --------------------------------------------------
 
-    print("\n[5/9] Tracking basketball...")
+    step(5, "Tracking basketball")
 
     # Follow only this shot's ball, from the knee dip on
     # (in the hands, then in flight).
@@ -369,7 +395,7 @@ def process_single_shot_video(
     # 6. Biomechanical measurements
     # --------------------------------------------------
 
-    print("\n[6/9] Extracting biomechanics...")
+    step(6, "Extracting biomechanics")
 
     extract_shot_features(
         angles_path=output_dir / "joint_angles.csv",
@@ -409,7 +435,7 @@ def process_single_shot_video(
     # 7. Shot outcome
     # --------------------------------------------------
 
-    print("\n[7/9] Estimating shot outcome...")
+    step(7, "Estimating shot outcome")
 
     analyze_outcome(
         video_name=video_id,
@@ -424,7 +450,7 @@ def process_single_shot_video(
     # 8. Combine the analysis
     # --------------------------------------------------
 
-    print("\n[8/9] Building combined analysis...")
+    step(8, "Building combined analysis")
 
     build_shot_analysis(video_id)
 
@@ -442,7 +468,7 @@ def process_single_shot_video(
     # 9. Save to SQLite
     # --------------------------------------------------
 
-    print("\n[9/9] Saving shot to database...")
+    step(9, "Saving shot to database")
 
     saved_session_id = save_shot(
         video_id=video_id,
@@ -459,6 +485,9 @@ def process_single_shot_video(
     # --------------------------------------------------
 
     pose_web_video, ball_web_video = convert_feedback_videos(output_dir)
+
+    if progress is not None:
+        progress("Done", 9, 9)
 
     print("\n=== PIPELINE COMPLETED ===")
 

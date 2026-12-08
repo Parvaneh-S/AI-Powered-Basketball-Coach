@@ -46,7 +46,7 @@ def render_form_analysis(analysis, video_id):
             help=(
                 "Set manually by the player"
                 if outcome_source == "manual"
-                else "Automatic detection (experimental)"
+                else "Automatic detection"
             ),
         )
         st.caption(
@@ -79,7 +79,7 @@ def render_form_analysis(analysis, video_id):
     with st.expander("Detailed analysis JSON"):
         st.json(analysis)
 
-    st.subheader("Visual feedback")
+    st.subheader("Visual Analysis")
 
     # The existing overlays are local artifacts shared by the two services.
     output_dir = ROOT / "outputs" / video_id

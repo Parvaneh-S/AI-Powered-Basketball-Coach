@@ -12,6 +12,7 @@ from backend.app.database.models import (
     Shot,
     SessionLocal,
 )
+from backend.app.database.sessions import InvalidSessionError
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -41,6 +42,7 @@ def save_shot(
     outcome = analysis["shot_outcome"]["prediction"]
 
     with SessionLocal.begin() as db:
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         # Avoid inserting the same shot twice.
         existing_shot = db.scalar(
             select(Shot).where(Shot.shot_id == shot_id)
@@ -68,8 +70,8 @@ def save_shot(
                 PracticeSession, session_id
             )
 
-            if practice_session is None:
-                raise ValueError(
+            if practice_session is None or practice_session.removed_at is not None:
+                raise InvalidSessionError(
                     f"Session {session_id} does not exist"
                 )
 

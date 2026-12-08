@@ -1,3 +1,8 @@
+import logging
+import os
+from contextlib import asynccontextmanager
+
+from backend.app.agent.memory import clear_all_memory
 from typing import Literal
 
 from backend.app.database.shot_history import (
@@ -19,9 +24,17 @@ from starlette.concurrency import run_in_threadpool
 from backend.app.database.duplicates import (
     DuplicateVideoError,
 )
+from backend.app.database.players import (
+    PlayerExistsError,
+    create_player,
+    list_players,
+    player_profile,
+    update_profile,
+)
 from backend.app.database.sessions import (
     InvalidSessionError,
     list_player_sessions,
+    remove_session,
     validate_session,
 )
 from backend.app.pipeline.multi_shot_pipeline import (
@@ -33,6 +46,7 @@ from uuid import uuid4
 from backend.app.ml.form_profile import (
     build_form_profile,
 )
+from backend.app.shot_detection.auto_segment import ShotNotFoundError
 from backend.app.pipeline.video_input import (
     SUPPORTED_EXTENSIONS,
     UnsupportedVideoError,
@@ -41,6 +55,7 @@ from backend.app.pipeline.video_input import (
 
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -49,14 +64,32 @@ from fastapi import FastAPI, HTTPException, Request
 # Load environment variables
 load_dotenv()
 
+LOGGER = logging.getLogger(__name__)
+
 # Project root
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUTS_DIR = ROOT / "outputs"
+
+def reset_memory_on_start():
+    """Testing phase: start every backend run without the coach's saved memory (advice, practice
+    suggestions, player reports, goals, experience and preferences). Players, sessions and shots are
+    kept. Set SHOTCOACH_RESET_MEMORY_ON_START=0 in .env to keep the memory between runs."""
+    return os.getenv("SHOTCOACH_RESET_MEMORY_ON_START", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    if reset_memory_on_start():
+        cleared = clear_all_memory()
+        LOGGER.info("Cleared saved coaching memory for %d player(s) on start", cleared)
+    yield
+
 
 app = FastAPI(
     title="AI Basketball ShotCoach API",
     description="Backend API for basketball shot analysis and AI coaching",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 
@@ -251,14 +284,17 @@ async def upload_shot(
 
         upload_args = (str(temporary_path), player_name.strip(), shooting_arm, Path(file.filename).name, session_id)
         name = (session_name or "").strip() or None
-        if request.scope["route"].name == "upload_recording":
-            if background:
-                validate_session(player_name.strip(), session_id)
-                job_id = queue_analysis_job(
-                    upload_args, name, "recording", start_recording_job_thread,
-                )
-                job_started = True
-                return {"job_id": job_id}
+        recording = request.scope["route"].name == "upload_recording"
+        if background:
+            # Analyse in the background, so leaving the page does not lose the result.
+            validate_session(player_name.strip(), session_id)
+            job_id = queue_analysis_job(
+                upload_args, name, "recording" if recording else "single",
+                start_recording_job_thread if recording else start_single_job_thread,
+            )
+            job_started = True
+            return {"job_id": job_id}
+        if recording:
             return await run_in_threadpool(process_uploaded_video, *upload_args, name)
         return await run_in_threadpool(process_single_shot_video, *upload_args, session_name=name)
 
@@ -340,6 +376,7 @@ def queue_analysis_job(upload_args, session_name, mode, start):
             "total": 0,
             "player_name": player_name,
             "original_filename": filename,
+            "created_at": datetime.now(timezone.utc).isoformat(),
         }
     try:
         start(job_id, *upload_args, session_name)
@@ -353,6 +390,14 @@ def queue_analysis_job(upload_args, session_name, mode, start):
 def run_multi_shot_job(job_id, video_path, player_name,
                        shooting_arm, original_filename, session_id, session_name=None):
     run_analysis_job(process_multi_shot_video, job_id, video_path, player_name,
+                     shooting_arm, original_filename, session_id, session_name)
+
+
+def run_single_shot_job(job_id, video_path, player_name, shooting_arm, original_filename,
+                        session_id, session_name):
+    from backend.app.pipeline.video_pipeline import process_single_shot_video
+
+    run_analysis_job(process_single_shot_video, job_id, video_path, player_name,
                      shooting_arm, original_filename, session_id, session_name)
 
 
@@ -390,7 +435,8 @@ def run_analysis_job(analyze, job_id, video_path, player_name, shooting_arm,
         update_job(job_id, status="completed", result=summary)
 
     except (InvalidSessionError, UnsupportedVideoError,
-            DuplicateVideoError, NoShotsFoundError, WrongUploadModeError) as exc:
+            DuplicateVideoError, NoShotsFoundError, ShotNotFoundError,
+            WrongUploadModeError) as exc:
         update_job(job_id, status="failed", error=str(exc))
 
     except Exception:
@@ -516,6 +562,24 @@ def start_recording_job_thread(*args):
     threading.Thread(target=run_recording_job, args=args, daemon=True).start()
 
 
+def start_single_job_thread(*args):
+    threading.Thread(target=run_single_shot_job, args=args, daemon=True).start()
+
+
+@app.get("/api/players/{player_name}/jobs")
+def get_player_jobs(player_name: str):
+    """
+    The player's analyses since the server started, newest
+    first, so the app can find a running one after the
+    player leaves the upload page or refreshes.
+    """
+
+    player = player_name.strip()
+    with jobs_lock:
+        found = [dict(job) for job in jobs.values() if job["player_name"] == player]
+    return sorted(found, key=lambda job: job.get("created_at", ""), reverse=True)
+
+
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str):
     """Progress and, when finished, the result of a job."""
@@ -533,6 +597,47 @@ def get_job(job_id: str):
             )
 
         return dict(job)
+
+
+class PlayerProfile(BaseModel):
+    # Optional; the coach uses them to tailor feedback when given.
+    age: int | None = None
+    sex: str | None = Field(default=None, max_length=20)
+
+
+class NewPlayer(PlayerProfile):
+    name: str = Field(max_length=200)
+
+
+@app.get("/api/players")
+def get_players():
+    """Every player on this machine, with their profile and session and attempt counts."""
+    return list_players()
+
+
+@app.post("/api/players", status_code=201)
+def add_player(player: NewPlayer):
+    """Create a player before their first upload. Names are unique ignoring case."""
+    try:
+        return {"name": create_player(player.name, player.age, player.sex)}
+    except PlayerExistsError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.get("/api/players/{player_name}/profile")
+def get_player_profile(player_name: str):
+    return player_profile(player_name.strip())
+
+
+@app.put("/api/players/{player_name}/profile")
+def put_player_profile(player_name: str, profile: PlayerProfile):
+    """Save the player's age and sex; null clears a field."""
+    try:
+        return update_profile(player_name.strip(), profile.age, profile.sex)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @app.get("/api/players/{player_name}/recordings")
@@ -596,6 +701,15 @@ async def get_player_sessions(player_name: str):
         list_player_sessions,
         player_name.strip(),
     )
+
+
+@app.delete("/api/players/{player_name}/sessions/{session_id}", status_code=204)
+def remove_player_session(player_name: str, session_id: int):
+    with _analysis_busy_lock:
+        if _analysis_busy:
+            raise HTTPException(status_code=409, detail="Wait for video analysis to finish before removing a session.")
+        if not remove_session(player_name.strip(), session_id):
+            raise HTTPException(status_code=404, detail="Session unavailable.")
 
 
 @app.get("/api/players/{player_name}/form-profile")

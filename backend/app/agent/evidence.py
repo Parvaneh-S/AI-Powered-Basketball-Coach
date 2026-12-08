@@ -322,7 +322,7 @@ def shot_evidence(shot):
                                            "SQLite shot analysis snapshot and current outcome label"),
         "outcome": shot.outcome if shot.outcome in ("made", "missed") else "unknown",
         "outcome_source": "player label" if shot.outcome_source == "manual" else
-                          "unavailable" if shot.outcome not in ("made", "missed") else "experimental detector",
+                          "unavailable" if shot.outcome not in ("made", "missed") else "automatic detection",
         "outcome_observation": outcome.get("observation"),
         # A shot whose video jumps (recording paused, cut or zoomed) has no form angles; say why.
         **({"form_measurement": {"status": "not_measured", "reason": shot.analysis["biomechanics"].get(

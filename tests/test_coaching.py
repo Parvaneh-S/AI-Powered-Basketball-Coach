@@ -502,6 +502,31 @@ def test_gemini_uses_the_same_local_repair(monkeypatch):
     assert "validation_details" in requests[1]["contents"][-1]["parts"][0]["text"]
 
 
+@pytest.mark.parametrize("profile", [{"age": 15, "sex": "female"}, {"age": None, "sex": None}])
+def test_shared_age_and_sex_reach_the_coach(monkeypatch, profile):
+    from backend.app.agent import context
+    from backend.app.agent.coaching_agent import PROFILE_GUIDANCE
+
+    monkeypatch.setattr(context, "player_profile", lambda player: profile)
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={"output": output_message({"message": "Keep that rise."})})
+
+    with OpenAIProvider("test-only", transport=httpx.MockTransport(respond)) as client:
+        coach("TestPlayer", "How can I improve my shot?", selected="free_throw_03", multimodal=False,
+              client=client, persist=False, memory_state=("", empty_memory()))
+    request = requests[0]
+    player_context = json.loads(request["input"][0]["content"][0]["text"])["player_context"]
+    if profile["age"]:
+        assert (player_context["age"], player_context["sex"]) == (15, "female")
+        assert PROFILE_GUIDANCE in request["instructions"]
+    else:
+        assert "age" not in player_context and "sex" not in player_context
+        assert PROFILE_GUIDANCE not in request["instructions"]
+
+
 def test_short_fact_field_names_are_accepted_without_a_repair(monkeypatch):
     from backend.app.agent.gemini_provider import GeminiProvider
 
@@ -559,7 +584,8 @@ def test_saved_follow_up_keeps_the_initial_request_compact():
     packet = json.loads(json.loads(request)["input"][0]["content"][0]["text"])
     assert packet["conversation"] == case["history_passed_to_playground"]
     assert packet["player_context"]["focus"] and packet["visual_mode"] == "references_only"
-    assert len(request) < 30_000 and "numeric_facts" not in packet
+    # 31,500: the form profile also sends its consistency and miss-direction findings.
+    assert len(request) < 31_500 and "numeric_facts" not in packet
     assert not any("drills" in entry for entry in packet["knowledge"].values())
     assert result.provenance["source"] == "openai_authored"
 

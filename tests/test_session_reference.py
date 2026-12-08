@@ -11,7 +11,7 @@ import httpx
 from backend.app.agent.coaching_agent import coach
 from backend.app.agent.evidence import number_clip_sessions
 from backend.app.agent.memory import empty_memory
-from backend.app.agent.session_reference import session_from_question
+from backend.app.agent.session_reference import session_from_question, sessions_in_question
 from evaluation.fixtures import synthetic_shot
 
 PLAYER = "SessionReferencePlayer"
@@ -48,6 +48,31 @@ def test_questions_name_the_players_own_sessions():
     assert session_from_question("Compare session 1 and session 2", numbers) is None
     assert session_from_question("Why do I miss?", numbers) is None
     assert session_from_question("How was session 7?", numbers) is None
+
+
+def test_sessions_are_found_by_the_names_the_player_gave_them():
+    numbers = {1: 101, 2: 102, 3: 103, 4: 104}
+    names = {"Practice session 1": 101, "Session 2": 102, "Multi Session 1": 103, "Multi Shots 2": 104}
+
+    # "Multi Session 1" is that session, not the player's Session 1.
+    assert sessions_in_question("Compare Multi Session 1 with Multi Shots 2", numbers, names) == [103, 104]
+    assert sessions_in_question("compare multi shots 2 vs multi session 1", numbers, names) == [104, 103]
+    assert session_from_question("How did I do in Multi Session 1?", numbers, names) == 103
+    assert session_from_question("Compare Multi Session 1 with Multi Shots 2", numbers, names) is None
+    # Numbers still mean the player's own numbering.
+    assert sessions_in_question("Compare sessions 1 and 3", numbers, names) == [101, 103]
+    assert sessions_in_question("How was session 7?", numbers, names) == []
+
+
+def test_naming_two_sessions_compares_them_in_recorded_order(monkeypatch):
+    from backend.app.agent import context
+
+    monkeypatch.setattr(context, "player_session_names", lambda player: {"Warmup Shots 2": 101, "Evening": 102})
+    for question in ("Compare Evening with Warmup Shots 2", "Compare Warmup Shots 2 and Evening"):
+        result = ask(question)
+
+        assert result.response_type == "progress", question
+        assert (result.progress["before_session_id"], result.progress["after_session_id"]) == (101, 102)
 
 
 def test_clip_sessions_are_numbered_in_saved_order():

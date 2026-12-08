@@ -39,8 +39,11 @@ def input_packet(client):
     return json.loads(client.calls[0]["inputs"][0]["content"][0]["text"])
 
 
-def repair_details(client, call=-1):
-    return json.loads(client.calls[call]["inputs"][-1]["content"][0]["text"])["validation_details"]
+def repair_details(client, call=-1, *, include_takeaway=False):
+    """The problems sent back for repair. A repair also asks for a missing key takeaway; that
+    request is left out unless include_takeaway, so tests see only the problem they set up."""
+    details = json.loads(client.calls[call]["inputs"][-1]["content"][0]["text"])["validation_details"]
+    return [item for item in details if include_takeaway or item["field"] != "key_takeaway"]
 
 
 def proposal(drill="focused_shooting", topic="arm", **overrides):
@@ -191,7 +194,7 @@ def test_shot_packet_distinguishes_reliability_events_and_flight():
     assert evidence["measurements"]["shooting_motion_ms"]["value"] is None
     assert evidence["ball_flight"]["status"] == "available_2d"
     assert evidence["ball_flight"]["rim_crossing_estimate"]["x"] == 12.5
-    assert evidence["outcome_source"] in ("experimental detector", "player label")
+    assert evidence["outcome_source"] in ("automatic detection", "player label")
     assert "release_frame" in evidence["events"]
     assert result.provenance["source"] == "openai_authored"
 
@@ -603,3 +606,178 @@ def test_failed_advice_can_prompt_investigation_without_a_replacement_drill():
     assert "focused_shooting" not in input_packet(client)["eligible_practice"]
     assert result.previous_focus["id"] == case["memory"]["recommendations"][0]["id"]
     assert result.message == answer["message"] and result.practice is None
+
+
+TAKEAWAY = "Your makes and misses look alike so far. Keep shooting the same calm way and we will learn more."
+
+
+def test_plain_key_takeaway_is_kept_and_shown_last():
+    message = "The evidence does not establish a specific personal cause."
+    result, client = ask("Why did I miss?", [{"message": message, "key_takeaway": TAKEAWAY}])
+    assert result.provenance["source"] == "openai_authored" and len(client.calls) == 1
+    assert result.key_takeaway == TAKEAWAY
+    assert response_text(result).endswith(f"**{TAKEAWAY}**")
+
+
+@pytest.mark.parametrize("takeaway", [
+    "Your release elbow angle was 12 degrees straighter on makes.",
+    "Keep the elbow angle the same.",
+    "The data shows no clear difference yet.",
+    "One. Two short ones. And a third sentence is too many.",
+])
+def test_technical_key_takeaway_is_repaired_in_plain_words(takeaway):
+    message = "The evidence does not establish a specific personal cause."
+    result, client = ask("Why did I miss?", [{"message": message, "key_takeaway": takeaway},
+                                             {"message": message, "key_takeaway": TAKEAWAY}])
+    assert [item["field"] for item in repair_details(client, include_takeaway=True)] == ["key_takeaway"]
+    assert result.provenance["source"] == "openai_repaired"
+    assert result.key_takeaway == TAKEAWAY
+
+
+def test_key_takeaway_that_stays_technical_is_dropped_not_the_answer():
+    message = "The evidence does not establish a specific personal cause."
+    technical = {"message": message, "key_takeaway": "Your knee angle was 98 degrees."}
+    result, _ = ask("Why did I miss?", [technical, technical])
+    assert result.provenance["source"] == "openai_repaired"
+    assert result.message == message and result.key_takeaway is None
+    assert "key_takeaway" in [item["field"] for item in result.provenance["discarded_components"]]
+
+
+def test_missing_key_takeaway_alone_costs_no_repair_but_is_requested_with_one():
+    message = "The evidence does not establish a specific personal cause."
+    result, client = ask("Why did I miss?", [{"message": message}])
+    assert len(client.calls) == 1 and result.key_takeaway is None
+    assert result.provenance["discarded_components"] == []
+
+    bad = {"message": "You missed because your arm was bent."}
+    _, client = ask("Why did I miss?", [bad, {"message": message, "key_takeaway": TAKEAWAY}])
+    assert "key_takeaway" in [item["field"] for item in repair_details(client, include_takeaway=True)]
+
+
+def test_bold_marks_inside_key_takeaway_are_removed():
+    result, _ = ask("Why did I miss?", [{"message": "The evidence does not establish a specific personal cause.",
+                                         "key_takeaway": f"**{TAKEAWAY}**"}])
+    assert result.key_takeaway == TAKEAWAY
+
+
+ARM_TAKEAWAY = "Finish with your shooting arm reaching high toward the basket. Hold it there until the ball lands."
+
+
+def test_takeaway_movement_is_drawn_on_a_frame_of_the_player(monkeypatch):
+    from backend.app.agent import coaching_narrative
+
+    drawn = []
+    monkeypatch.setattr(coaching_narrative, "takeaway_visual",
+                        lambda ctx, movement: drawn.append(movement) or {"movement": movement})
+    result, client = ask("Why did I miss?", [{
+        "message": "The evidence does not establish a specific personal cause.",
+        "key_takeaway": ARM_TAKEAWAY, "takeaway_movement": "arm_extend_up"}])
+    assert len(client.calls) == 1 and drawn == ["arm_extend_up"]
+    assert result.takeaway_visual == {"movement": "arm_extend_up"}
+
+
+def test_takeaway_movement_that_is_not_in_the_takeaway_is_dropped(monkeypatch):
+    from backend.app.agent import coaching_narrative
+
+    monkeypatch.setattr(coaching_narrative, "takeaway_visual", lambda ctx, movement: {"movement": movement})
+    result, client = ask("Why did I miss?", [{
+        "message": "The evidence does not establish a specific personal cause.",
+        "key_takeaway": ARM_TAKEAWAY, "takeaway_movement": "knee_bend_deeper"}])
+    assert len(client.calls) == 1 and result.key_takeaway == ARM_TAKEAWAY
+    assert result.takeaway_visual is None
+    assert "takeaway_movement" in [item["field"] for item in result.provenance["discarded_components"]]
+
+
+def test_no_movement_without_a_takeaway(monkeypatch):
+    from backend.app.agent import coaching_narrative
+
+    monkeypatch.setattr(coaching_narrative, "takeaway_visual", lambda ctx, movement: {"movement": movement})
+    result, _ = ask("Why did I miss?", [{
+        "message": "The evidence does not establish a specific personal cause.",
+        "takeaway_movement": "arm_extend_up"}])
+    assert result.key_takeaway is None and result.takeaway_visual is None
+
+
+def few_makes_player(monkeypatch, *, short_misses=16, long_misses=3):
+    """Jonny's situation: 2 measured makes, many misses, most of them landing before the rim centre."""
+    from backend.app.agent import context as context_module
+    from evaluation.fixtures import synthetic_shot
+
+    shots = []
+    for index in range(1, 3):
+        shot = synthetic_shot(index, outcome="made")
+        shot.analysis["biomechanics"]["elbow_angle_range"] = 103 + index
+        shots.append(shot)
+    sides = ["before_rim_centre"] * short_misses + ["beyond_rim_centre"] * long_misses
+    for index, side in enumerate(sides, start=3):
+        shot = synthetic_shot(index, outcome="missed")
+        shot.analysis["biomechanics"]["elbow_angle_range"] = 88 + index % 12
+        shot.analysis["flight_side"] = side
+        shots.append(shot)
+    original = context_module.shot_evidence
+
+    def with_flight(shot):
+        evidence = original(shot)
+        if side := shot.analysis.get("flight_side"):
+            evidence["ball_flight"]["path_relative_to_rim"] = {
+                "camera_view_estimate": "unclear", "crossing_side_along_travel": side,
+                "crossing_offset_rim_widths": 1.2}
+        return evidence
+
+    monkeypatch.setattr(context_module, "shot_evidence", with_flight)
+    return shots
+
+
+def test_miss_question_without_a_selection_gets_where_misses_land_and_early_leads(monkeypatch):
+    shots = few_makes_player(monkeypatch)
+    client = MockOpenAI([{"message": "Most of your misses look short.", "key_takeaway": TAKEAWAY}])
+    coach("Fixture", "Why am I missing the shots?", shots=shots, client=client, persist=False,
+          multimodal=False, memory_state=("", empty_memory()))
+    evidence = input_packet(client)["evidence"]
+
+    tendency = evidence["practice:miss_tendency"]
+    assert tendency["technical"]["dominant_count"] == 16 and tendency["technical"]["misses_with_direction"] == 19
+    assert "16 of 19 misses" in tendency["text"] and "camera angle cannot fully confirm" in tendency["text"]
+    lead = next(value for key, value in evidence.items() if key.startswith("early_lead:elbow_angle_range"))
+    assert lead["technical"]["direction"] == "higher_on_makes" and lead["technical"]["n_made"] == 2
+    assert "recording" not in input_packet(client)["knowledge"]
+
+
+def test_an_even_split_of_misses_is_not_reported_as_a_tendency(monkeypatch):
+    shots = few_makes_player(monkeypatch, short_misses=10, long_misses=9)
+    client = MockOpenAI([{"message": "Your misses land on both sides.", "key_takeaway": TAKEAWAY}])
+    coach("Fixture", "Why am I missing the shots?", shots=shots, client=client, persist=False,
+          multimodal=False, memory_state=("", empty_memory()))
+    assert "practice:miss_tendency" not in input_packet(client)["evidence"]
+
+
+@pytest.mark.parametrize(("question", "topic"), [
+    ("Why am I missing the shots?", "routine"), ("The tracking is missing frames", "recording")])
+def test_missing_shots_is_not_a_recording_question(question, topic):
+    from backend.app.agent.knowledge import search_knowledge
+    assert search_knowledge(question)[0] == topic
+
+
+def test_a_failing_takeaway_picture_never_costs_the_answer(monkeypatch):
+    from backend.app.agent import coaching_narrative
+
+    def broken(ctx, movement):
+        raise RuntimeError("unreadable frame")
+    monkeypatch.setattr(coaching_narrative, "takeaway_visual", broken)
+    result, _ = ask("Why did I miss?", [{
+        "message": "The evidence does not establish a specific personal cause.",
+        "key_takeaway": ARM_TAKEAWAY, "takeaway_movement": "arm_extend_up"}])
+    assert result.provenance["source"] == "openai_authored"
+    assert result.key_takeaway == ARM_TAKEAWAY and result.takeaway_visual is None
+
+
+def test_a_document_cited_by_several_topics_is_listed_once():
+    from backend.app.agent.coaching_agent import unique_sources
+    from backend.app.agent.knowledge import KNOWLEDGE, supporting_context
+
+    references = [{"id": key, "source": KNOWLEDGE[key]["source"], "url": supporting_context(key)["url"]}
+                  for key in ("knees", "release", "routine", "finish")]
+    assert references[0]["url"] == references[1]["url"]  # both topics cite the same article
+    assert [item["id"] for item in unique_sources(references)] == ["knees", "routine"]
+    unnamed = [{"id": "a", "source": "Same book", "url": None}, {"id": "b", "source": "Same book", "url": None}]
+    assert [item["id"] for item in unique_sources(unnamed)] == ["a"]

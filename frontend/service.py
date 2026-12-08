@@ -12,6 +12,26 @@ def player_url(player_name):
     return f"{API_URL}/api/players/{quote(player_name, safe='')}"
 
 
+def fetch_players():
+    response = requests.get(f"{API_URL}/api/players", timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
+def create_player(player_name, age=None, sex=None):
+    response = requests.post(f"{API_URL}/api/players", json={"name": player_name, "age": age, "sex": sex},
+                             timeout=30)
+    response.raise_for_status()
+    return response.json()["name"]
+
+
+def save_player_profile(player_name, age=None, sex=None):
+    response = requests.request("PUT", f"{player_url(player_name)}/profile", json={"age": age, "sex": sex},
+                                timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
 def fetch_player_history(player_name):
     response = requests.get(
         f"{player_url(player_name)}/shots",
@@ -56,6 +76,11 @@ def fetch_session_summary(player_name, session_id):
     return response.json()
 
 
+def remove_session(player_name, session_id):
+    response = requests.delete(f"{player_url(player_name)}/sessions/{session_id}", timeout=30)
+    response.raise_for_status()
+
+
 def upload_video(file, player_name, shooting_arm, session_id=None, session_name=None, mode="recording"):
     form_data = {
         "player_name": player_name,
@@ -73,7 +98,9 @@ def upload_video(file, player_name, shooting_arm, session_id=None, session_name=
         "single": "/api/shots/upload",
         "multi": "/api/shots/upload-multi",
     }[mode]
-    if mode == "recording":
+    # Multi-shot uploads are always background jobs; the other modes ask for one,
+    # so the analysis continues and can be found again after leaving the page.
+    if mode in ("recording", "single"):
         form_data["background"] = "true"
     response = requests.post(
         f"{API_URL}{endpoint}",
@@ -91,6 +118,13 @@ def upload_video(file, player_name, shooting_arm, session_id=None, session_name=
         data=form_data,
         timeout=3600,
     )
+    response.raise_for_status()
+    return response.json()
+
+
+def fetch_player_jobs(player_name):
+    """The player's analyses since the backend started, newest first."""
+    response = requests.get(f"{player_url(player_name)}/jobs", timeout=30)
     response.raise_for_status()
     return response.json()
 

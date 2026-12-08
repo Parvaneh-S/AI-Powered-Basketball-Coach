@@ -327,10 +327,11 @@ def ask(player, question, pair, selected, session_id, context_label):
 # ---------------------------------------------------------------- Practice tab
 
 def practice_details(focus):
-    """The coach's full drill text for this plan, if it was given in this conversation.
+    """The coach's full drill text for this plan.
 
-    The memory API stores the focus, cue, exercise name and dose but not the drill instructions,
-    or success criteria, so those come from the coaching response that recommended it.
+    The reply that recommended it, while it is still in this conversation, has the most detail
+    (setup, easier option, progression). Otherwise the saved plan's own instructions and success
+    criteria are used, so the plan stays the player's own after a refresh or a cleared chat.
     """
     for message in reversed(st.session_state.messages):
         coaching = message.get("coaching") or {}
@@ -338,6 +339,9 @@ def practice_details(focus):
         if practice and ((focus.get("drill_id") and practice.get("drill_id") == focus["drill_id"])
                          or practice.get("title") == focus.get("exercise")):
             return practice
+    if focus.get("practice_instructions"):
+        return {"instructions": focus["practice_instructions"], "evaluation": focus.get("practice_evaluation"),
+                "dose": focus.get("prescribed_dose")}
     return None
 
 
@@ -512,11 +516,10 @@ def render_progress_tab(player, sessions, memory):
                        text_alignment="right", width="stretch")
         first, second, third = st.columns(3)
         first.metric("Attempts", sum(item["shot_count"] for item in analysed))
-        second.metric("Known outcomes", f"{known}", help="Made or missed, including automatic estimates.")
+        second.metric("Known outcomes", f"{known}", help="Shots detected or labelled as made or missed.")
         third.metric("Unknown", unknown, help="No made or missed label is available.")
         if known:
-            st.caption(f"Overall {made} made of {known} known outcomes ({made / known:.0%}). "
-                       "Automatic outcomes are estimates.")
+            st.caption(f"Overall {made} made of {known} known outcomes ({made / known:.0%}).")
 
     st.markdown("#### Accuracy by session")
     rows = []
@@ -526,9 +529,7 @@ def render_progress_tab(player, sessions, memory):
                      "Made": item.get("made"), "Missed": item.get("missed"), "Unknown": item.get("unknown"),
                      "Accuracy (known outcomes)": f"{item['made']}/{item_known} · {item['accuracy_pct']:g}%"
                      if item_known and item.get("accuracy_pct") is not None else "Unavailable"})
-    chartable = [item for item in chronological
-                 if (item.get("made") or 0) + (item.get("missed") or 0) >= MIN_COMPARABLE
-                 and item.get("accuracy_pct") is not None]
+    chartable = chartable_sessions(chronological)
     if len(chartable) >= 2:
         st.altair_chart(accuracy_chart(chartable), width="stretch")
         st.caption(f"Only sessions with at least {MIN_COMPARABLE} known outcomes are charted.")
@@ -551,20 +552,66 @@ def render_progress_tab(player, sessions, memory):
               key="progress_discuss", on_click=discuss, args=("progress", "How am I improving?"))
 
 
+def chartable_sessions(sessions):
+    """Sessions, oldest first, with enough known outcomes to place on the accuracy chart."""
+    return [item for item in sessions
+            if (item.get("made") or 0) + (item.get("missed") or 0) >= MIN_COMPARABLE
+            and item.get("accuracy_pct") is not None]
+
+
 def accuracy_chart(sessions):
+    """Make rate per session, oldest first, against the player's overall make rate.
+
+    One series in the theme accent: no legend, a value label on the latest session only, a dashed
+    reference line for the overall rate, and a hover crosshair with the session's details.
+    """
     import altair as alt  # bundled with Streamlit
 
-    data = [{"Session": session_title(item), "Accuracy": item["accuracy_pct"] / 100,
-             "Known outcomes": (item.get("made") or 0) + (item.get("missed") or 0), "Order": index}
-            for index, item in enumerate(sessions)]
-    base = alt.Chart(alt.Data(values=data)).encode(
-        x=alt.X("Session:N", sort=alt.SortField("Order"), title=None, axis=alt.Axis(labelAngle=0)),
-        y=alt.Y("Accuracy:Q", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(format="%", tickCount=5), title=None),
-        tooltip=[alt.Tooltip("Session:N"), alt.Tooltip("Accuracy:Q", format=".0%"), alt.Tooltip("Known outcomes:Q")])
+    data = []
+    for index, item in enumerate(sessions):
+        known = (item.get("made") or 0) + (item.get("missed") or 0)
+        data.append({"Session": session_title(item), "Order": index, "Date": item.get("date") or "–",
+                     "Accuracy": item["accuracy_pct"] / 100, "Made": item.get("made") or 0, "Known": known,
+                     "Latest": index == len(sessions) - 1})
+    made = sum(row["Made"] for row in data)
+    known = sum(row["Known"] for row in data)
+    overall = made / known if known else None
+
     accent, text = st.get_option("theme.primaryColor"), st.get_option("theme.textColor")
-    line = base.mark_line(point=alt.OverlayMarkDef(size=60, color=accent), strokeWidth=2.5, color=accent)
-    labels = base.mark_text(dy=-12, fontWeight="bold", color=text).encode(text=alt.Text("Accuracy:Q", format=".0%"))
-    return (line + labels).properties(height=220)
+    muted, surface = st.get_option("theme.grayTextColor"), st.get_option("theme.backgroundColor")
+    grid = st.get_option("theme.borderColor")
+
+    hover = alt.selection_point(fields=["Order"], nearest=True, on="pointerover", clear="pointerout", empty=False)
+    base = alt.Chart(alt.Data(values=data)).encode(
+        x=alt.X("Session:N", sort=alt.SortField("Order"), title=None,
+                axis=alt.Axis(labelAngle=0, labelColor=muted, labelOverlap=True, domainColor=grid, tickColor=grid)),
+        y=alt.Y("Accuracy:Q", scale=alt.Scale(domain=[0, 1]), title=None,
+                axis=alt.Axis(format="%", tickCount=5, labelColor=muted, gridColor=grid, gridOpacity=0.6,
+                              domain=False, ticks=False)),
+    )
+    tooltip = [alt.Tooltip("Session:N"), alt.Tooltip("Date:N"),
+               alt.Tooltip("Accuracy:Q", title="Make rate", format=".0%"),
+               alt.Tooltip("Made:Q", title="Made"), alt.Tooltip("Known:Q", title="Known outcomes")]
+
+    line = base.mark_line(color=accent, strokeWidth=2, interpolate="monotone")
+    # 8px markers with a surface ring so they stay distinct where they meet the line.
+    points = base.mark_point(filled=True, size=64, color=accent, stroke=surface, strokeWidth=2, opacity=1)
+    # The hover layer: wide invisible targets, a crosshair and an enlarged marker on the nearest session.
+    targets = base.mark_point(size=900, opacity=0).encode(tooltip=tooltip).add_params(hover)
+    crosshair = base.mark_rule(color=muted, strokeDash=[2, 3]).encode(
+        opacity=alt.condition(hover, alt.value(0.8), alt.value(0)))
+    focus = base.mark_point(filled=True, size=160, color=accent, stroke=surface, strokeWidth=2).encode(
+        opacity=alt.condition(hover, alt.value(1), alt.value(0)))
+    latest = base.transform_filter("datum.Latest").mark_text(
+        dy=-14, fontWeight="bold", color=text).encode(text=alt.Text("Accuracy:Q", format=".0%"))
+
+    layers = [crosshair, line, points, focus, latest, targets]
+    if overall is not None:
+        reference = alt.Chart(alt.Data(values=[{"Overall": overall}]))
+        layers.insert(0, reference.mark_rule(color=muted, strokeDash=[4, 4], strokeWidth=1).encode(y="Overall:Q"))
+        layers.insert(1, reference.mark_text(align="right", baseline="bottom", dx=-2, dy=-4, color=muted).encode(
+            y="Overall:Q", x=alt.value("width"), text=alt.value(f"Overall {overall:.0%}")))
+    return alt.layer(*layers).properties(height=240).configure_view(stroke=None)
 
 
 def render_technique(chronological, summaries):
